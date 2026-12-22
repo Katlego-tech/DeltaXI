@@ -11,5 +11,7 @@ export default defineConfig({
     // Times are shown in the reader's own zone; the tests fix that zone.
     env: { TZ: "UTC" },
     unstubGlobals: true,
+    // A role query over the whole squad table is slow in jsdom, more so on a busy machine.
+    testTimeout: 20_000,
   },
 });

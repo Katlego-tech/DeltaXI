@@ -1,6 +1,6 @@
 """The database engine and its sessions."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import cast
 
 from sqlalchemy import Table, inspect
@@ -26,9 +26,12 @@ def open_session(engine: AsyncEngine) -> AsyncSession:
     return AsyncSession(engine, expire_on_commit=False)
 
 
-async def upsert(session: AsyncSession, rows: Sequence[SQLModel]) -> None:
+async def upsert(
+    session: AsyncSession, rows: Sequence[SQLModel], *, keep: Collection[str] = ()
+) -> None:
     """Insert rows of one table, overwriting those with the same primary key. The caller commits.
 
+    The columns in `keep` are written once and never overwritten.
     Objects the session has already loaded are not refreshed.
     """
     if not rows:
@@ -39,7 +42,7 @@ async def upsert(session: AsyncSession, rows: Sequence[SQLModel]) -> None:
     changes = {
         column.name: statement.excluded[column.name]
         for column in table.columns
-        if column.name not in key
+        if column.name not in key and column.name not in keep
     }
     connection = await session.connection()
     await connection.execute(

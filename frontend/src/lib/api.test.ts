@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, expectTypeOf, it } from "vitest";
+import reportExample from "@/test/fixtures/report.json";
 import { apiError, mockApi } from "@/test/render";
 import healthExample from "./__fixtures__/health.json";
 import meExample from "./__fixtures__/me.json";
-import { ApiError, apiGet, getHealth, UnreachableError, type HealthResponse, type MeResponse } from "./api";
+import { ApiError, apiGet, getHealth, UnreachableError, type HealthResponse, type MeResponse, type ReportResponse } from "./api";
 
 /** JSON imports widen string unions to string, so the contract is compared with its unions widened. */
 type Widened<T> = T extends string
@@ -21,6 +22,7 @@ describe("the api.md examples", () => {
     // Checked by `tsc --noEmit`, which the lint script runs.
     expectTypeOf(healthExample).toExtend<Widened<HealthResponse>>();
     expectTypeOf(meExample).toExtend<Widened<MeResponse>>();
+    expectTypeOf(reportExample).toExtend<Widened<ReportResponse>>();
   });
 
   it("use only the values the contract names", () => {
@@ -34,6 +36,11 @@ describe("the api.md examples", () => {
   it("are the backend's own fixture, unchanged", () => {
     const backend = readFileSync("../backend/tests/fixtures/api/health.json", "utf8");
     expect(healthExample).toEqual(JSON.parse(backend));
+  });
+
+  it("copy the served report byte for byte", () => {
+    const copy = readFileSync("src/test/fixtures/report.json");
+    expect(copy.equals(readFileSync("../backend/tests/fixtures/api/report.json"))).toBe(true);
   });
 });
 

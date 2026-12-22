@@ -7,7 +7,7 @@ export function PageHead({ title, stamp, children }: { title: string; stamp?: st
         <h1 className="role-title">{title}</h1>
         {children}
       </div>
-      {stamp && <p className="narrow mt-1 text-muted-foreground desk:text-right">{stamp}</p>}
+      {stamp && <p className="narrow mt-1 text-muted-foreground desk:mt-0 desk:text-right">{stamp}</p>}
     </div>
   );
 }

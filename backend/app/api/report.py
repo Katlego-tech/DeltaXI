@@ -20,6 +20,7 @@ from app.freshness import (
     status_of,
 )
 from app.gameweeks import current_gameweek, next_deadline
+from app.ingest import UNKNOWN_ENTRY_ERROR
 from app.models import IngestionRun, Manager, RunKind
 from app.narrative.client import Narrator
 from app.narrative.report_summary import narrative_block
@@ -45,7 +46,6 @@ async def _narration(app: FastAPI) -> AsyncIterator[None]:
 router = APIRouter(lifespan=_narration)
 
 RETRY_AFTER_SECONDS = 10
-UNKNOWN_ENTRY_ERROR = "FPL has no entry"  # how a refresh of an entry that does not exist ends
 
 
 class ReportResponse(Envelope):
