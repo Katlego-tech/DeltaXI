@@ -1,21 +1,24 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryFunctionContext } from "@tanstack/react-query";
 import { useState } from "react";
-import { whenReady } from "@/components/shell/query-provider";
-import { useLastError } from "@/components/shell/use-last-error";
-import { getReport } from "@/lib/api";
+import type { NarrativeCommon } from "@/lib/api";
+import { whenReady } from "./query-provider";
+import { useLastError } from "./use-last-error";
 
 const MAX_POLLS = 60;
 
-/** The report, asked for again while Claude is still writing its summary. */
-export function useReport(gw: string | null) {
+/** One GET whose answer carries a text by Claude, asked for again while the text is being written. */
+export function useNarrated<T extends { narrative: NarrativeCommon }>(
+  queryKey: (string | null)[],
+  get: (signal: AbortSignal) => Promise<T>,
+) {
   /** Answers in a row that said "generating"; the first of them is not a poll. */
   const [waits, setWaits] = useState(0);
   const [counted, setCounted] = useState("");
   const paused = waits > MAX_POLLS;
 
   const query = useQuery({
-    queryKey: ["report", gw],
-    queryFn: ({ signal }) => getReport(gw, signal),
+    queryKey,
+    queryFn: ({ signal }: QueryFunctionContext) => get(signal),
     refetchInterval: (current) => {
       const seconds = current.state.data?.narrative.poll_after_seconds;
       return seconds ? !paused && seconds * 1000 : whenReady(current);
@@ -29,7 +32,7 @@ export function useReport(gw: string | null) {
   }
 
   return {
-    report: query.data,
+    data: query.data,
     error: useLastError(query),
     isFetching: query.isFetching,
     refetch: () => void query.refetch(),

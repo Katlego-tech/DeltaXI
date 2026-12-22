@@ -47,7 +47,7 @@ export async function showReport(body: ReportResponse = reportExample) {
 
 /** The element that shows one fact, found the way a cited fact is found. */
 export function fact(pointer: string) {
-  const element = document.querySelector<HTMLElement>(`[data-fact="${pointer}"]`);
+  const element = document.querySelector<HTMLElement>(`[data-fact~="${pointer}"]`);
   if (!element) throw new Error(`nothing on screen shows ${pointer}`);
   return element;
 }

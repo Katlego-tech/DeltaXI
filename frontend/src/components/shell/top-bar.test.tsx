@@ -44,6 +44,9 @@ describe("main navigation", () => {
     ["/players/411?gw=12", "Report"],
     ["/players/9008?league=900", "Leagues"],
     ["/players/9008?league=nonsense", "Report"],
+    ["/players/411?strategy=captaincy", "Strategies"],
+    ["/players/411?strategy=minileague&league=9001", "Strategies"],
+    ["/players/411?strategy=nonsense", "Report"],
   ])("marks the destination that %s belongs to", (address, current) => {
     [route.pathname = "/", route.search = ""] = address.split("?");
     renderWithQueries(<TopBar />);

@@ -16,9 +16,13 @@ export const TEXT_LINK = "underline decoration-input underline-offset-[3px] hove
 /** A name that opens its own screen. On a phone it is easier to hit than its letters are high. */
 export const ROW_LINK = `${ROW_NAME} underline-offset-[3px] hover:underline max-desk:relative max-desk:after:absolute max-desk:after:-inset-x-1 max-desk:after:-inset-y-2.5`;
 
+/** My own row among others: its fill goes 12 px past the table on both sides. */
+export const FILLED_ROW =
+  "bg-secondary max-desk:-mx-4 max-desk:px-4 desk:[&>:first-child]:shadow-[-12px_0_0_var(--secondary)] desk:[&>:last-child]:shadow-[12px_0_0_var(--secondary)]";
+
 interface CellProps {
   /** The column's name on a phone. */
-  label: string;
+  label: ReactNode;
   className: string;
   children: ReactNode;
 }
