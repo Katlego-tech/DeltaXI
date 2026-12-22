@@ -136,6 +136,14 @@ async def execute_run(
     return run
 
 
+async def fail_interrupted_runs(session: AsyncSession, *, now: datetime) -> None:
+    """End, and commit, the runs that a killed process left open, so that new ones can start."""
+    left = await session.exec(select(IngestionRun).where(col(IngestionRun.status).in_(ACTIVE)))
+    for run in left.all():
+        await move_run(session, run, RunStatus.failed, now=now, error="interrupted by restart")
+    await session.commit()
+
+
 def _error_text(error: BaseException) -> str:
     if isinstance(error, FplError | RunFailed):
         return str(error)

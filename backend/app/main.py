@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +15,8 @@ from app.config import Settings
 from app.db import create_engine
 from app.errors import ApiJSONResponse, install_error_handling
 from app.fpl_client import FplClient
+from app.ingest.runs import utc_now
+from app.scheduler import Scheduler, running_scheduler
 
 
 @asynccontextmanager
@@ -22,8 +24,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
     app.state.engine = create_engine(settings.database_url)
     app.state.redis = Redis.from_url(settings.redis_url)
-    async with FplClient(TtlCache(app.state.redis)) as fpl_client:
-        app.state.fpl_client = fpl_client
+    cache = TtlCache(app.state.redis)
+    async with AsyncExitStack() as running:
+        app.state.fpl_client = await running.enter_async_context(FplClient(cache))
+        if settings.scheduler_enabled:
+            scheduler = Scheduler(
+                settings,
+                app.state.engine,
+                app.state.redis,
+                cache,
+                app.state.fpl_client,
+                now=utc_now,
+            )
+            await running.enter_async_context(running_scheduler(scheduler))
         yield
     await app.state.redis.aclose()
     await app.state.engine.dispose()

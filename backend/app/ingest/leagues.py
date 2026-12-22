@@ -41,6 +41,9 @@ from app.snapshots import read_my_id, rebuild_league_snapshots
 logger = logging.getLogger(__name__)
 
 PUBLIC, PRIVATE = "s", "x"
+NO_PICKS = "no_picks"  # FPL has none for the entry
+SUBSTITUTED = "substituted"
+NOTHING_STORED = "no picks of any other entry could be stored: "
 FAILURES_IN_A_ROW = 3  # then FPL is taken to be down, and the rest is not asked for
 
 
@@ -235,12 +238,15 @@ async def ingest_league(
         stored = await _read_stored(session, gw, rivals)
         failed: list[int] = []
         reason = "they failed earlier in this pass"
+        may_change: str | None = None  # the last reason that another try could remove
         failures_in_a_row = 0
         for rival in rivals:
             if rival in stored:
                 continue
             if refused or rival in tried_before or failures_in_a_row == FAILURES_IN_A_ROW:
                 failed.append(rival)
+                if not refused and rival in tried_before:
+                    may_change = may_change or reason
                 continue
             try:
                 picks = await client.get_entry_picks(rival, gw)
@@ -249,16 +255,18 @@ async def ingest_league(
                 restored = lineup != picks.picks
                 # FPL can make its substitutions before it calls the gameweek finished.
                 if restored and not force:
-                    raise RunFailed("substituted: these are no longer the picks of the deadline")
+                    raise RunFailed(f"{SUBSTITUTED}: these are no longer the picks of the deadline")
                 await _store_rival(session, rival, gw, picks, lineup)
                 await session.commit()
             except FplNotFound:  # that is an answer, not an outage
-                reason = "no_picks"
+                reason = NO_PICKS
             except FplError as error:
                 failures_in_a_row += 1
-                reason = str(error)
+                reason = may_change = str(error)
             except RunFailed as error:
                 reason = str(error)
+                if not reason.startswith(SUBSTITUTED):
+                    may_change = reason
             else:
                 stored_now.append(rival)
                 if restored:
@@ -278,7 +286,7 @@ async def ingest_league(
         if len(failed) < len(rivals):
             return RunStatus.partial
         await session.commit()  # the failed run keeps its list
-        raise RunFailed(f"no picks of any other entry could be stored: {reason}")
+        raise RunFailed(NOTHING_STORED + (may_change or reason))
 
     try:
         return await execute_run(session, client, run, work, now=now)
@@ -301,6 +309,14 @@ async def ingest_league(
 
 def _finished(gw: int) -> str:
     return f"gameweek {gw} has finished, so FPL no longer sends its deadline picks"
+
+
+def is_refused_for_good(run: IngestionRun) -> bool:
+    """Whether a league run failed only for reasons that asking FPL again cannot change."""
+    if run.gameweek is None or run.error is None or not run.error.startswith(NOTHING_STORED):
+        return False
+    reason = run.error.removeprefix(NOTHING_STORED)
+    return reason.startswith((NO_PICKS, SUBSTITUTED, _finished(run.gameweek)))
 
 
 async def _read_standings(

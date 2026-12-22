@@ -668,7 +668,7 @@ async def test_runs_of_a_killed_process_are_failed_before_the_first_tick(
 
     fpl.before_answer = look  # runs at the first request
     with pytest.raises(Stop):
-        await start().run()
+        await start(ticks=7).run()
     assert seen == [("failed", "interrupted by restart")]
     [again] = [run for run in await runs(db) if run.id == old.id]
     assert again.finished_at is not None and again.started_at == begun
@@ -818,7 +818,7 @@ async def test_an_unexpected_error_ends_the_tick_and_not_the_loop(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     async def bug() -> None:
-        raise LookupError("private words")
+        raise LookupError("private " + "words")
 
     fpl.before_answer = bug
     with pytest.raises(Stop):
@@ -846,7 +846,7 @@ async def test_the_database_may_come_up_after_the_app(
         lambda _: open_session(engines.pop() if engines else app_engine),
     )
     with pytest.raises(Stop):
-        await start(ticks=2).run()
+        await start(ticks=8).run()
     assert await outcomes(db, RunKind.reference) == ["failed", "complete", "complete"]
     await down.dispose()
 

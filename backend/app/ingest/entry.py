@@ -30,6 +30,7 @@ from app.models import (
     Manager,
     ManagerGameweek,
     ManagerTransfer,
+    MiniLeague,
     RunKind,
     RunStatus,
 )
@@ -42,8 +43,11 @@ async def refresh_entry(
     *,
     size_cap: int,
     now: Callable[[], datetime] = utc_now,
+    discovered: list[MiniLeague] | None = None,
 ) -> IngestionRun:
     """Store the squad `entry_id` had at the last deadline, or nothing at all.
+
+    The leagues the entry is in now are added to `discovered`; they are stored if the run completes.
 
     `session` comes from `open_session` and has nothing pending. Raises `GameweekNotLive` before
     the season's first deadline, and `RunInProgress`.
@@ -82,7 +86,11 @@ async def refresh_entry(
         if lineup:
             await store_picks(session, entry_id, gameweek, lineup)
         await upsert(session, [_transfer_row(transfer) for transfer in transfers])
-        await discover_leagues(session, client, entry_id, entry, size_cap=size_cap, now=now())
+        leagues = await discover_leagues(
+            session, client, entry_id, entry, size_cap=size_cap, now=now()
+        )
+        if discovered is not None:
+            discovered.extend(leagues)
 
     return await execute_run(session, client, run, work, now=now)
 
