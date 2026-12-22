@@ -42,3 +42,8 @@ node_modules/
 out/
 coverage/
 *.tsbuildinfo
+
+# Playwright output: it can show a real manager's data
+test-results/
+playwright-report/
+blob-report/
