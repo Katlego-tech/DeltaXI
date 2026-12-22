@@ -117,26 +117,66 @@ CORRECTION = (
     "object. Change only what is needed to fix these problems and add no new claims."
 )
 
+STRATEGY_EXPLANATION_TASK = (
+    'Task: explain the strategy "{strategy_id}" ("{title}") and apply it to this squad for '
+    "GW{gameweek}.\n"
+    'Return a StrategyExplanation whose strategy_id is "{strategy_id}". explanation: 2 to 4 '
+    "general sentences saying what the strategy is and why FPL managers use it. application: 2 "
+    "to 6 specific sentences (1 to 6 when the verdict outcome is not_applicable or "
+    "needs_league_data). The first application sentence restates the verdict summary in your "
+    "own words and cites /strategies/{strategy_id}/verdict/summary and "
+    "/strategies/{strategy_id}/verdict/outcome. The other application sentences apply the "
+    "strategy's facts to the squad and cite the facts they use.\n"
+    "<facts>\n"
+    "{facts_json}\n"
+    "</facts>"
+)
+
+_SENTENCES = {"type": "array", "items": {"$ref": "#/$defs/Sentence"}}
+_DEFINITIONS = {
+    "Sentence": {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string"},
+            "kind": {"type": "string", "enum": ["specific", "general"]},
+            "fact_refs": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["text", "kind", "fact_refs"],
+        "additionalProperties": False,
+    }
+}
+
 REPORT_SUMMARY_SCHEMA: dict[str, object] = {
     "type": "object",
     "properties": {
         "gameweek": {"type": "integer"},
-        "sentences": {"type": "array", "items": {"$ref": "#/$defs/Sentence"}},
+        "sentences": _SENTENCES,
     },
     "required": ["gameweek", "sentences"],
     "additionalProperties": False,
-    "$defs": {
-        "Sentence": {
-            "type": "object",
-            "properties": {
-                "text": {"type": "string"},
-                "kind": {"type": "string", "enum": ["specific", "general"]},
-                "fact_refs": {"type": "array", "items": {"type": "string"}},
-            },
-            "required": ["text", "kind", "fact_refs"],
-            "additionalProperties": False,
-        }
+    "$defs": _DEFINITIONS,
+}
+
+STRATEGY_EXPLANATION_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {
+        "strategy_id": {
+            "type": "string",
+            "enum": [
+                "template",
+                "differentials",
+                "fixture_swings",
+                "captaincy",
+                "chips",
+                "minileague",
+            ],
+        },
+        "explanation": _SENTENCES,
+        "application": _SENTENCES,
     },
+    "required": ["strategy_id", "explanation", "application"],
+    "additionalProperties": False,
+    "$defs": _DEFINITIONS,
 }
 
 

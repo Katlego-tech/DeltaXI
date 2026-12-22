@@ -21,8 +21,6 @@ from typing import Any
 
 import httpx
 import pytest
-from app.api.strategies import StrategyDetailResponse, StrategyListResponse
-from app.narrative.strategy_explainer import strategy_payload
 from conftest import running
 from fake_claude import MODEL, USAGE_COST, FakeClaude, message
 from league_example import (
@@ -61,6 +59,7 @@ from test_strategy_store import rivals as rivals  # fixtures
 from test_strategy_store import stored as stored
 
 import app.strategies as strategies
+from app.api.strategies import StrategyDetailResponse, StrategyListResponse
 from app.main import create_app
 from app.models import (
     Fixture,
@@ -78,7 +77,8 @@ from app.models import (
 from app.narrative import prompts
 from app.narrative.client import Narrator
 from app.narrative.grounding import cited_value
-from app.report.facts import SquadFacts
+from app.narrative.strategy_explainer import strategy_payload
+from app.report.facts import IncompleteData, SquadFacts
 from app.snapshots import refresh_report
 from app.strategies import get_strategy
 from app.strategies.store import refresh_strategies
@@ -486,12 +486,10 @@ async def test_results_without_a_report_are_not_served(board: None, session: Ses
 
 
 async def test_a_facts_step_that_lacked_data(ready: None, session: Session, now: datetime) -> None:
-    error = "IncompleteData: snapshot of player 1 for gameweek 13 is missing"
-    add_run(session, now, status=RunStatus.failed, error=error)
+    missing = f"snapshot of player {RAYA} for gameweek {GW}"
+    add_run(session, now, status=RunStatus.failed, error=str(IncompleteData(missing)))
     for path in (LIST, f"{LIST}/captaincy"):
-        response = await get(path)
-        assert response.json()["error"]["code"] == "data_incomplete"
-        assert response.status_code == 503
+        assert_error(await get(path), 503, "data_incomplete", missing=missing)
 
 
 async def test_an_unknown_strategy(board: None) -> None:
@@ -629,7 +627,7 @@ def test_the_payload_holds_one_strategy_and_the_players_in_its_facts(
     assert payload.keys() == {"gameweek", "squad_as_of_gameweek", "squad", "strategies"}
     assert payload["strategies"].keys() == {strategy_id}
     in_facts = {int(id_) for id_ in re.findall(r'"element_id": (\d+)', json.dumps(facts))}
-    squad = squad_facts().players.keys()
+    squad = {int(id_) for id_ in squad_facts().players}
     assert {int(id_) for id_ in payload["squad"]["players"]} == in_facts & squad
     excluded = {"news_added", "kickoff_time", "fixture_id", "opponent_team_id", "manager_id"}
     assert set(keys(payload)).isdisjoint(excluded | {"my_manager_id", "leader_manager_id"})
@@ -710,14 +708,14 @@ GENERAL = [
 ]
 
 
-def league_text(league_id: int, gap_sentence: str) -> Json:
+def league_text(gap_sentence: str) -> Json:
     base = "/strategies/minileague"
     return {
         "strategy_id": "minileague",
         "explanation": GENERAL,
         "application": [
             specific(gap_sentence, f"{base}/verdict/summary", f"{base}/verdict/outcome"),
-            specific(f"This is league {league_id}.", f"{base}/facts/league_id"),
+            specific("26 gameweeks are left to play.", f"{base}/facts/gameweeks_remaining"),
         ],
     }
 
@@ -904,8 +902,8 @@ async def test_explanations_of_two_strategies_do_not_mix(board: None, app: App) 
 
 async def test_explanations_of_two_leagues_do_not_mix(leagues: None, app: App) -> None:
     texts = {
-        9001: league_text(9001, "You trail the leader of league 9001 by 40 points."),
-        9002: league_text(9002, "You lead league 9002 by 11 points."),
+        9001: league_text("You trail the leader of league 9001 by 40 points."),
+        9002: league_text("You lead league 9002 by 11 points."),
     }
     app.claude.hold.clear()
     for league_id, text in texts.items():
@@ -966,9 +964,9 @@ async def test_a_still_valid_explanation_is_carried_to_new_facts(
 
 
 async def test_another_leagues_explanation_is_never_carried(leagues: None, app: App) -> None:
-    text = league_text(9001, "You trail the leader of league 9001 by 40 points.")
+    text = league_text("You trail the leader of league 9001 by 40 points.")
     await app.generate("minileague?league_id=9001", text)
-    app.claude.replies = [message(league_text(9002, "You lead league 9002 by 11 points."))]
+    app.claude.replies = [message(league_text("You lead league 9002 by 11 points."))]
     assert await app.state("minileague?league_id=9002") == ("generating", None)
     await app.settle()
 

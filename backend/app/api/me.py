@@ -137,7 +137,7 @@ async def get_me(request: Request, upstream_down: UpstreamDownDep) -> MeResponse
                 ChipPlayOut(name=play.name, gameweek=play.gameweek, played_at=play.played_at)
                 for play in chips_played
             ],
-            leagues=await _read_leagues(
+            leagues=await read_leagues_summary(
                 session, me.id, squad_gameweek, request.app.state.settings.league_size_cap
             ),
         )
@@ -211,7 +211,7 @@ async def _read_squad(session: AsyncSession, me: int, gameweek: int) -> list[Squ
     return squad
 
 
-async def _read_leagues(
+async def read_leagues_summary(
     session: AsyncSession, me: int, gameweek: int, size_cap: int
 ) -> LeaguesSummary:
     """Every stored league. One is analysed when its standings of `gameweek` list me.

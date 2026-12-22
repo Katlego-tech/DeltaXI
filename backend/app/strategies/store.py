@@ -6,10 +6,11 @@ reads them. Everything is computed from stored rows: no FPL call and no model ca
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy.dialects.postgresql import insert
-from sqlmodel import col, select
+from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.metrics import MissingPicksError, NoPicksError, leader_comparison, league_metrics
@@ -32,8 +33,11 @@ from app.models import (
 from app.report.facts import build_squad_facts
 from app.snapshots import read_picks
 from app.strategies import (
+    REGISTRY,
+    DataNeed,
     LeagueContext,
     PlayerView,
+    Strategy,
     StrategyContext,
     StrategyResultDraft,
     Thresholds,
@@ -99,6 +103,17 @@ async def _read_leagues(
     session: AsyncSession, manager_id: int, gameweek: int
 ) -> list[LeagueContext]:
     """The eligible leagues ingested for `gameweek`, without those that have no usable picks."""
+    contexts = []
+    for league in await read_ingested_leagues(session, gameweek):
+        try:
+            contexts.append(await _league_context(session, league, manager_id, gameweek))
+        except (NoPicksError, MissingPicksError, ValueError) as error:
+            logger.warning("no metrics for league %s gameweek %s: %s", league.id, gameweek, error)
+    return contexts
+
+
+async def read_ingested_leagues(session: AsyncSession, gameweek: int) -> Sequence[MiniLeague]:
+    """The eligible leagues with a run for `gameweek` that stored data, by id."""
     ingested = select(IngestionRun.target_id).where(
         IngestionRun.kind == RunKind.league,
         IngestionRun.gameweek == gameweek,
@@ -111,13 +126,7 @@ async def _read_leagues(
         )
         .order_by(col(MiniLeague.id))
     )
-    contexts = []
-    for league in leagues.all():
-        try:
-            contexts.append(await _league_context(session, league, manager_id, gameweek))
-        except (NoPicksError, MissingPicksError, ValueError) as error:
-            logger.warning("no metrics for league %s gameweek %s: %s", league.id, gameweek, error)
-    return contexts
+    return leagues.all()
 
 
 def _log_left_out(
@@ -212,3 +221,42 @@ async def _store(
     )
     result: StrategyResult = stored.scalars().one()
     return result
+
+
+@dataclass(frozen=True)
+class ServedResult:
+    """The place of one strategy, or of one league for a strategy that needs a league."""
+
+    strategy: Strategy
+    league: MiniLeague | None
+    row: StrategyResult | None  # None when the last facts step could not compute it
+    computed_before: bool  # an earlier step could; its row is not served
+
+
+async def read_results(
+    session: AsyncSession, manager_id: int, gameweek: int, leagues: Sequence[MiniLeague]
+) -> list[ServedResult]:
+    """What the last facts step for `gameweek` computed, in registry order, then by league.
+
+    `leagues` are those ingested for the gameweek before. Once there is one, the result that says
+    there is none is not served. Empty when there has been no facts step.
+    """
+    mine = (StrategyResult.manager_id == manager_id, StrategyResult.gameweek == gameweek)
+    last_step = select(func.max(StrategyResult.generated_at)).where(*mine).scalar_subquery()
+    rows = await session.exec(
+        select(StrategyResult).where(*mine, StrategyResult.generated_at == last_step)
+    )
+    current = {(row.strategy_id, row.league_id): row for row in rows}
+    if not current:
+        return []
+    stored = await session.exec(
+        select(StrategyResult.strategy_id, StrategyResult.league_id).where(*mine).distinct()
+    )
+    ever = set(stored)
+    served = []
+    for strategy in REGISTRY:
+        scopes = leagues if DataNeed.league in strategy.needs and leagues else [None]
+        for league in scopes:
+            key = (strategy.id, league.id if league else None)
+            served.append(ServedResult(strategy, league, current.get(key), key in ever))
+    return served

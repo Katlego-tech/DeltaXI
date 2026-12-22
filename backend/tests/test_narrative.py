@@ -39,14 +39,11 @@ from app.models import (
     Report,
     StrategyResult,
 )
-from app.narrative import prompts, report_summary
+from app.narrative import prompts
 from app.narrative.client import Narrator
 from app.narrative.grounding import validate
-from app.narrative.report_summary import (
-    narrative_block,
-    read_catalogue,
-    report_payload,
-)
+from app.narrative.on_demand import cites_unchanged_facts, read_catalogue
+from app.narrative.report_summary import narrative_block, report_payload
 from app.report.facts import SquadFacts
 
 type Json = dict[str, Any]
@@ -760,7 +757,7 @@ async def test_a_change_no_sentence_cites_does_not_stop_a_carry_over(
 )
 def test_cited_facts_must_be_equal_in_type_and_value(old: Json, new: Json, expected: bool) -> None:
     summary = {"sentences": [general("Nothing cited."), specific("Cited.", "/x")]}
-    assert report_summary.cites_unchanged_facts(summary, old, new) is expected
+    assert cites_unchanged_facts(summary, old, new) is expected
 
 
 async def test_a_summary_of_an_earlier_prompt_is_not_carried(

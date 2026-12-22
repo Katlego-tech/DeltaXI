@@ -104,7 +104,7 @@ def skip_reason_of(league: MiniLeague, size_cap: int) -> str | None:
             return f"skipped — {league.size} entries exceeds the cap of {size_cap}"
 
 
-async def _read_analysed_league(session: AsyncSession, league_id: int, size_cap: int) -> LeagueRef:
+async def read_analysed_league(session: AsyncSession, league_id: int, size_cap: int) -> LeagueRef:
     """The league, or the error that says why it has no metrics."""
     league = await session.get(MiniLeague, league_id) if league_id <= MAX_STORED_ID else None
     if league is None:
@@ -132,7 +132,7 @@ async def _read_analysed_league(session: AsyncSession, league_id: int, size_cap:
     )
 
 
-def _no_league_data(league_id: int, gameweek: int) -> ApiError:
+def no_league_data(league_id: int, gameweek: int) -> ApiError:
     return ApiError(
         "no_league_data",
         404,
@@ -186,14 +186,14 @@ async def get_overview(
     now = datetime.now(UTC).replace(microsecond=0)
     state = request.app.state
     async with open_session(state.engine) as session:
-        league = await _read_analysed_league(session, league_id, state.settings.league_size_cap)
+        league = await read_analysed_league(session, league_id, state.settings.league_size_cap)
         gameweek = gw or await current_gameweek(session, now)
         metrics = await read_snapshot(state.redis, league_id, gameweek)
         if metrics is None:
             try:
                 metrics = await compute_metrics(session, league_id, gameweek, now)
             except NoPicksError as error:
-                raise _no_league_data(league_id, gameweek) from error
+                raise no_league_data(league_id, gameweek) from error
             except MissingPicksError as error:
                 raise _my_picks_missing(league_id, gameweek, error.manager_id) from error
         history = await read_league_history(session, league_id, gameweek)
@@ -267,13 +267,13 @@ async def get_differentials(
     now = datetime.now(UTC).replace(microsecond=0)
     state = request.app.state
     async with open_session(state.engine) as session:
-        league = await _read_analysed_league(session, league_id, state.settings.league_size_cap)
+        league = await read_analysed_league(session, league_id, state.settings.league_size_cap)
         gameweek = gw or await current_gameweek(session, now)
         entries = await _read_entries(session, league_id, gameweek)
         history = await read_league_history(session, league_id, gameweek)
         run = history.last_complete or history.newest
         if run is None or not await _has_picks(session, gameweek, entries):
-            raise _no_league_data(league_id, gameweek)
+            raise no_league_data(league_id, gameweek)
 
         me = await read_my_id(session)
         if me not in entries:
