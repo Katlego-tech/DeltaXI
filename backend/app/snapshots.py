@@ -52,34 +52,40 @@ async def read_snapshot(redis: Redis, league_id: int, gameweek: int) -> LeagueMe
 
 
 async def write_snapshot(redis: Redis, metrics: LeagueMetrics) -> None:
-    """Replace the stored metrics. A Redis failure is logged, not raised."""
+    """Replace the stored metrics. If that fails, remove the old ones, which are now outdated.
+
+    A Redis failure is logged, not raised.
+    """
     key = _key(metrics.league_id, metrics.gameweek)
     try:
         async with asyncio.timeout(REDIS_TIMEOUT_SECONDS):
             await redis.set(key, metrics.model_dump_json())
+        return
     except (RedisError, OSError) as error:
         logger.warning("cannot write %s: %r", key, error)
+    try:
+        async with asyncio.timeout(REDIS_TIMEOUT_SECONDS):
+            await redis.delete(key)
+        logger.warning("removed the outdated %s", key)
+    except (RedisError, OSError) as error:
+        logger.warning("cannot remove %s, which may be outdated: %r", key, error)
 
 
 async def read_my_id(session: AsyncSession) -> int:
     return (await session.exec(select(Manager.id).where(Manager.is_me))).one()
 
 
-async def read_league_picks(session: AsyncSession, league_id: int, gameweek: int) -> list[PickRow]:
-    """Every stored pick of the league's entries."""
+async def read_picks(
+    session: AsyncSession, gameweek: int, manager_ids: Collection[int]
+) -> list[PickRow]:
+    """Every stored pick of these managers."""
     rows = await session.exec(
         select(
             GameweekPick.manager_id,
             GameweekPick.element_id,
             GameweekPick.multiplier,
             GameweekPick.position,
-        )
-        .join(
-            LeagueEntry,
-            (col(LeagueEntry.manager_id) == GameweekPick.manager_id)
-            & (col(LeagueEntry.gameweek) == GameweekPick.gameweek),
-        )
-        .where(LeagueEntry.league_id == league_id, LeagueEntry.gameweek == gameweek)
+        ).where(GameweekPick.gameweek == gameweek, col(GameweekPick.manager_id).in_(manager_ids))
     )
     return [
         PickRow(manager_id=manager, element_id=element, multiplier=multiplier, position=position)
@@ -91,13 +97,13 @@ async def compute_metrics(
     session: AsyncSession, league_id: int, gameweek: int, computed_at: datetime
 ) -> LeagueMetrics:
     """The metrics from the stored picks. Raises NoPicksError or MissingPicksError."""
-    picks = await read_league_picks(session, league_id, gameweek)
-    expected = await session.exec(
+    entries = await session.exec(
         select(LeagueEntry.manager_id).where(
             LeagueEntry.league_id == league_id, LeagueEntry.gameweek == gameweek
         )
     )
-    expected_entry_ids = expected.all()
+    expected_entry_ids = entries.all()
+    picks = await read_picks(session, gameweek, expected_entry_ids)
     me = await read_my_id(session)
     if picks and me not in expected_entry_ids:  # FPL lists a new member one gameweek later
         raise MissingPicksError(me)
