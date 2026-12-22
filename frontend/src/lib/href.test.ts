@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backFrom, leagueHref, originOf, playerHref, squadHref } from "./href";
+import { backFrom, leagueHref, originOf, playerHref, squadHref, strategyHref } from "./href";
 
 const read = (address: string) => {
   const query = new URL(address, "http://localhost").searchParams;
@@ -11,6 +11,11 @@ it("carries the gameweek of the address into every link of a league", () => {
   expect(leagueHref("900", { view: "threat", gw: "12" })).toBe("/leagues/900?view=threat&gw=12");
   expect(squadHref("900", 102, null)).toBe("/leagues/900/entries/102");
   expect(squadHref("900", 102, "x&y")).toBe("/leagues/900/entries/102?gw=x%26y");
+});
+
+it("names the league of a strategy only when it has one", () => {
+  expect(strategyHref("captaincy", null)).toBe("/strategies/captaincy");
+  expect(strategyHref("minileague", 9001)).toBe("/strategies/minileague?league_id=9001");
 });
 
 describe("a player's way back", () => {
@@ -28,6 +33,16 @@ describe("a player's way back", () => {
       "/players/9008?league=900&entry=102&gw=12",
       { href: "/leagues/900/entries/102?gw=12", label: "Squad comparison" },
     ],
+    [
+      { strategy: "captaincy", gw: null },
+      "/players/9008?strategy=captaincy",
+      { href: "/strategies/captaincy", label: "Captaincy" },
+    ],
+    [
+      { strategy: "minileague", league: "9001", gw: null },
+      "/players/9008?strategy=minileague&league=9001",
+      { href: "/strategies/minileague?league_id=9001", label: "Mini-league tactics" },
+    ],
   ] as const)("from %o", (origin, address, back) => {
     expect(playerHref(9008, origin)).toBe(address);
     expect(backFrom(read(address))).toEqual(back);
@@ -38,6 +53,8 @@ describe("a player's way back", () => {
     "/players/1?league=9/../..",
     "/players/1?league=",
     "/players/1?entry=102&view=threat",
+    "/players/1?strategy=//evil.example",
+    "/players/1?strategy=constructor",
   ])("is the report when the address names no league: %s", (address) => {
     expect(backFrom(read(address))).toEqual({ href: "/", label: "Report" });
   });
