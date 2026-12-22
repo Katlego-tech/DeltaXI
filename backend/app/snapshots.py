@@ -1,0 +1,140 @@
+"""The stored results the API serves.
+
+League metrics live in Redis under `metrics:{league_id}:{gameweek}`. They are only a copy: the
+picks in PostgreSQL are the source, so without Redis everything is computed from them again.
+"""
+
+import asyncio
+import logging
+from collections.abc import Collection
+from datetime import datetime
+
+from pydantic import ValidationError
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
+from sqlmodel import col, or_, select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from app.metrics import (
+    LeagueMetrics,
+    MissingPicksError,
+    NoPicksError,
+    PickRow,
+    league_metrics,
+)
+from app.models import GameweekPick, LeagueEligibility, LeagueEntry, Manager, MiniLeague
+
+logger = logging.getLogger(__name__)
+
+REDIS_TIMEOUT_SECONDS = 0.5
+
+
+def _key(league_id: int, gameweek: int) -> str:
+    return f"metrics:{league_id}:{gameweek}"
+
+
+async def read_snapshot(redis: Redis, league_id: int, gameweek: int) -> LeagueMetrics | None:
+    """The stored metrics, or None when there are none that can be read."""
+    key = _key(league_id, gameweek)
+    try:
+        async with asyncio.timeout(REDIS_TIMEOUT_SECONDS):
+            stored = await redis.get(key)
+    except (RedisError, OSError) as error:  # TimeoutError is an OSError
+        logger.warning("cannot read %s: %r", key, error)
+        return None
+    if stored is None:
+        return None
+    try:
+        return LeagueMetrics.model_validate_json(stored)
+    except ValidationError as error:
+        logger.warning("ignoring an unreadable %s: %s", key, error)
+        return None
+
+
+async def write_snapshot(redis: Redis, metrics: LeagueMetrics) -> None:
+    """Replace the stored metrics. A Redis failure is logged, not raised."""
+    key = _key(metrics.league_id, metrics.gameweek)
+    try:
+        async with asyncio.timeout(REDIS_TIMEOUT_SECONDS):
+            await redis.set(key, metrics.model_dump_json())
+    except (RedisError, OSError) as error:
+        logger.warning("cannot write %s: %r", key, error)
+
+
+async def read_my_id(session: AsyncSession) -> int:
+    return (await session.exec(select(Manager.id).where(Manager.is_me))).one()
+
+
+async def read_league_picks(session: AsyncSession, league_id: int, gameweek: int) -> list[PickRow]:
+    """Every stored pick of the league's entries."""
+    rows = await session.exec(
+        select(
+            GameweekPick.manager_id,
+            GameweekPick.element_id,
+            GameweekPick.multiplier,
+            GameweekPick.position,
+        )
+        .join(
+            LeagueEntry,
+            (col(LeagueEntry.manager_id) == GameweekPick.manager_id)
+            & (col(LeagueEntry.gameweek) == GameweekPick.gameweek),
+        )
+        .where(LeagueEntry.league_id == league_id, LeagueEntry.gameweek == gameweek)
+    )
+    return [
+        PickRow(manager_id=manager, element_id=element, multiplier=multiplier, position=position)
+        for manager, element, multiplier, position in rows
+    ]
+
+
+async def compute_metrics(
+    session: AsyncSession, league_id: int, gameweek: int, computed_at: datetime
+) -> LeagueMetrics:
+    """The metrics from the stored picks. Raises NoPicksError or MissingPicksError."""
+    picks = await read_league_picks(session, league_id, gameweek)
+    expected = await session.exec(
+        select(LeagueEntry.manager_id).where(
+            LeagueEntry.league_id == league_id, LeagueEntry.gameweek == gameweek
+        )
+    )
+    expected_entry_ids = expected.all()
+    me = await read_my_id(session)
+    if picks and me not in expected_entry_ids:  # FPL lists a new member one gameweek later
+        raise MissingPicksError(me)
+    return league_metrics(league_id, gameweek, picks, me, expected_entry_ids, computed_at)
+
+
+async def rebuild_league_snapshots(
+    session: AsyncSession,
+    redis: Redis,
+    *,
+    league_id: int,
+    gameweek: int,
+    manager_ids_stored: Collection[int],
+    computed_at: datetime,
+) -> None:
+    """Refresh the snapshots a finished league run may have changed.
+
+    That is the league itself, whose standings were stored, and every other eligible league with a
+    manager whose picks were stored. A league without usable picks gets no snapshot.
+    """
+    affected = await session.exec(
+        select(LeagueEntry.league_id)
+        .join(MiniLeague, col(MiniLeague.id) == LeagueEntry.league_id)
+        .where(
+            LeagueEntry.gameweek == gameweek,
+            MiniLeague.eligibility == LeagueEligibility.eligible,
+            or_(
+                LeagueEntry.league_id == league_id,
+                col(LeagueEntry.manager_id).in_(manager_ids_stored),
+            ),
+        )
+        .distinct()
+    )
+    for affected_id in affected.all():
+        try:
+            metrics = await compute_metrics(session, affected_id, gameweek, computed_at)
+        except (NoPicksError, MissingPicksError) as error:
+            logger.info("no metrics for league %s gameweek %s: %s", affected_id, gameweek, error)
+            continue
+        await write_snapshot(redis, metrics)
