@@ -17,8 +17,7 @@ const TIERS: Record<OwnershipTier, string> = {
   other: "In between",
 };
 
-const WIDTH = 976;
-const LEAGUE_WIDTH = 104;
+const LEAGUE_WIDTH = 100;
 const FIGURE = "col-span-3";
 
 export function CaptaincyFacts(props: FactsProps<Facts>) {
@@ -33,16 +32,19 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
   }
   // Every option has the same leagues, in the same order.
   const leagues = options[0]!.leagues;
-  const columns: Column[] = [
+  // The bars and names give way to the league columns: two of them fit beside the text at 1440 px.
+  const [name, bar, fixture, owned, tier] = leagues.length === 0 ? [268, 262, 150, 76, 130] : [230, 150, 140, 70, 114];
+  const columns = [
     { name: "Rank", width: 40, right: true, className: "pr-3.5" },
-    { name: "Player", width: 268 },
-    { name: "Expected points, by FPL", width: 262 },
+    { name: "Player", width: name },
+    { name: "Expected points, by FPL", width: bar },
     { name: "Form", width: 50, right: true },
-    { name: `GW${gameweek} fixture, FDR`, width: 150, className: "pl-7" },
-    { name: "Owned by", width: 76, right: true },
-    { name: "Ownership", width: 130, className: "pl-7" },
-    ...leagues.map((league) => ({ name: leagueLabel(league), width: LEAGUE_WIDTH, right: true })),
-  ];
+    { name: `GW${gameweek} fixture, FDR`, width: fixture, className: "pl-7" },
+    { name: "Owned by", width: owned, right: true },
+    { name: "Ownership", width: tier, className: "pl-7" },
+    ...leagues.map((league) => ({ name: leagueLabel(league), width: LEAGUE_WIDTH, right: true, className: "pl-3" })),
+  ] satisfies Column[];
+  const minWidth = columns.reduce((sum, { width }) => sum + width, 0);
   // Bars start at zero; the longest is the highest expectation in the list.
   const most = Math.max(1, ...options.map(({ ep_next }) => (ep_next === null ? 0 : tenths(ep_next))));
   return (
@@ -60,7 +62,7 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
           <Fact at={`${at}/captain/ineligible_reason`}>{reasonOf(captain.ineligible_reason, gameweek)}</Fact>.
         </p>
       )}
-      <FactsTable name="Captain options" columns={columns} minWidth={WIDTH + leagues.length * LEAGUE_WIDTH}>
+      <FactsTable name="Captain options" columns={columns} minWidth={minWidth}>
         {options.map((option, i) => (
           <OptionRow key={option.element_id} {...props} option={option} index={i} most={most} />
         ))}
@@ -130,7 +132,7 @@ function OptionRow({ facts, squad, at: base, from, option, index, most }: Option
         <Fact at={`${at}/form`}>{option.form}</Fact>
       </Cell>
       <Cell label="Fixture, FDR" className="col-span-4 desk:pl-7 desk:text-left">
-        <span className="grid grid-cols-[56px_40px] items-center">
+        <span className="grid grid-cols-[56px_40px] items-end desk:items-center">
           {player ? <FixtureRun player={player} only={facts.gameweek} at={`/squad/players/${element_id}`} /> : <span />}
           <span className="text-right">
             <Fact at={`${at}/g1_avg_fdr`}>{option.g1_avg_fdr}</Fact>
