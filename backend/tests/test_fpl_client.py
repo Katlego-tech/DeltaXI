@@ -189,6 +189,28 @@ async def test_every_recorded_picks_response_is_valid(client: FplClient, fpl: Fa
         assert len((await client.get_entry_picks(int(entry), int(gameweek))).picks) == 15
 
 
+async def test_automatic_substitutions(client: FplClient) -> None:
+    sent = await client.get_entry_picks(25609, 15)
+    assert [substitution.model_dump() for substitution in sent.automatic_subs] == [
+        {"entry": 25609, "element_in": 346, "element_out": 112, "event": 15},
+        {"entry": 25609, "element_in": 334, "element_out": 356, "event": 15},
+    ]
+    assert (await client.get_entry_picks(1, 16)).automatic_subs == []
+
+
+@pytest.mark.parametrize("name", ["entry", "element_in", "element_out", "event"])
+async def test_a_substitution_without_all_its_fields_is_refused(
+    client: FplClient, fpl: FakeFpl, name: str
+) -> None:
+    missing, as_text = (json.loads(recorded("picks_25609_gw15.json")) for _ in range(2))
+    del missing["automatic_subs"][1][name]
+    as_text["automatic_subs"][1][name] = "7"
+    fpl.queue = [ok(missing), ok(as_text)]
+    for _ in range(2):
+        with pytest.raises(FplBadResponse, match=f"automatic_subs.1.{name}"):
+            await client.get_entry_picks(25609, 15)
+
+
 @pytest.mark.parametrize("count", [14, 16])
 async def test_picks_that_are_not_fifteen_are_refused(
     client: FplClient, fpl: FakeFpl, count: int

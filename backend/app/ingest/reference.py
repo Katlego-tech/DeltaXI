@@ -16,7 +16,7 @@ from app.fpl_client import (
     FplClient,
 )
 from app.gameweeks import current_gameweek
-from app.ingest.runs import RunFailed, create_run, execute_run, utc_now
+from app.ingest.runs import RunFailed, create_run, execute_run, known_values, utc_now
 from app.models import (
     ChipName,
     ChipWindow,
@@ -72,10 +72,8 @@ async def refresh_reference(
 
         # The gameweeks stored before this run may be old, or none at all.
         run.gameweek = current_event(bootstrap.events, now())
-        try:
+        with known_values():
             groups = _bootstrap_rows(bootstrap)
-        except ValueError as error:
-            raise RunFailed(f"FPL sent a value DeltaXI does not know: {error}") from error
         if fixtures is not None and fixtures_fetched_at is not None:
             groups.append(_fixture_rows(fixtures, fixtures_fetched_at))
         for rows in groups:
