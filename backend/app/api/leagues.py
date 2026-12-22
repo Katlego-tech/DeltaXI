@@ -1,5 +1,6 @@
 """GET /leagues/{id}/...: what a private league owns and how I compare with it."""
 
+from collections import defaultdict
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Annotated, Literal
@@ -29,14 +30,17 @@ from app.metrics import (
     pick_comparison_target,
 )
 from app.models import (
+    ChipName,
     GameweekPick,
     LeagueEligibility,
     LeagueEntry,
     Manager,
+    ManagerGameweek,
     MiniLeague,
     Player,
     Team,
 )
+from app.report.facts import SQUAD_SIZE
 from app.schemas import Envelope, LeagueRef, PositionName, UtcDateTime
 from app.snapshots import compute_metrics, read_my_id, read_picks, read_snapshot
 
@@ -329,4 +333,153 @@ async def get_differentials(
             DifferentialRowOut(**dict(row), **dict(labels[row.element_id]))
             for row in comparison.rows
         ],
+    )
+
+
+# --- GET /leagues/{id}/entries/{entry_id}/squad ---
+
+
+class ComparedEntry(EntryRef):
+    active_chip: ChipName | None  # null is "no chip played", never "not known"
+
+
+class ComparedPick(PlayerLabel):
+    element_id: int
+    squad_slot: int
+    multiplier: int
+    is_captain: bool
+    is_vice_captain: bool
+    shared: bool  # in both squads of 15, whatever the multipliers
+
+
+class RivalSquadResponse(Envelope):
+    generated_at: UtcDateTime
+    league: LeagueRef
+    rival: ComparedEntry
+    me: ComparedEntry
+    rival_picks: list[ComparedPick]
+    my_picks: list[ComparedPick]
+    shared_element_ids: list[int]
+
+
+def _own_entry() -> ApiError:
+    problem = {"param": "entry_id", "location": "path", "message": "that is your own entry"}
+    message = f"{problem['param']}: {problem['message']}"
+    return ApiError("validation_error", 422, message, {"errors": [problem]})
+
+
+async def _read_squads(
+    session: AsyncSession, gameweek: int, manager_ids: Iterable[int]
+) -> dict[int, list[GameweekPick]]:
+    """The picks of each manager whose whole squad is stored, by slot."""
+    rows = await session.exec(
+        select(GameweekPick)
+        .where(GameweekPick.gameweek == gameweek, col(GameweekPick.manager_id).in_(manager_ids))
+        .order_by(col(GameweekPick.position))
+    )
+    squads: defaultdict[int, list[GameweekPick]] = defaultdict(list)
+    for pick in rows:
+        squads[pick.manager_id].append(pick)
+    return {manager: picks for manager, picks in squads.items() if len(picks) == SQUAD_SIZE}
+
+
+async def _read_chips(
+    session: AsyncSession, gameweek: int, manager_ids: Iterable[int]
+) -> dict[int, ChipName | None]:
+    """The chip each manager played. One whose gameweek is not stored is left out."""
+    rows = await session.exec(
+        select(ManagerGameweek).where(
+            ManagerGameweek.gameweek == gameweek,
+            col(ManagerGameweek.manager_id).in_(manager_ids),
+        )
+    )
+    return {row.manager_id: row.active_chip for row in rows}
+
+
+@router.get("/leagues/{id}/entries/{entry_id}/squad")
+async def get_rival_squad(
+    request: Request,
+    upstream_down: UpstreamDownDep,
+    league_id: LeagueId,
+    entry_id: Annotated[int, Path(ge=1)],
+    gw: RequestedGameweek = None,
+) -> RivalSquadResponse:
+    now = datetime.now(UTC).replace(microsecond=0)
+    state = request.app.state
+    async with open_session(state.engine) as session:
+        # Without a stored squad there is no "me" yet, and the league below is not found.
+        if (await session.exec(select(Manager.id).where(Manager.is_me))).first() == entry_id:
+            raise _own_entry()
+        league = await read_analysed_league(session, league_id, state.settings.league_size_cap)
+        gameweek = gw or await current_gameweek(session, now)
+        entries = await _read_entries(session, league_id, gameweek)
+        history = await read_league_history(session, league_id, gameweek)
+        run = history.last_complete or history.newest
+        if run is None or not await _has_picks(session, gameweek, entries):
+            raise no_league_data(league_id, gameweek)
+
+        me = await read_my_id(session)
+        compared = [manager for manager in (me, entry_id) if manager in entries]
+        squads = await _read_squads(session, gameweek, compared)
+        chips = await _read_chips(session, gameweek, compared)
+        # Picks and chip are stored together, so a squad without its chip row is not whole.
+        whole = squads.keys() & chips.keys()
+        if me not in whole:
+            raise _my_picks_missing(league_id, gameweek, me)
+        if entry_id not in entries:
+            raise ApiError(
+                "entry_not_in_league",
+                404,
+                f"entry {entry_id} is not in league {league_id} in gameweek {gameweek}",
+                {"league_id": league_id, "entry_id": entry_id},
+            )
+        if entry_id not in whole:
+            raise ApiError(
+                "comparison_target_missing_picks",
+                409,
+                f"picks for entry {entry_id} are not stored for gameweek {gameweek}, "
+                "so no comparison can be made",
+                {
+                    "league_id": league_id,
+                    "gameweek": gameweek,
+                    "entry_id": entry_id,
+                    "compared_against": "entry",
+                },
+            )
+        mine, theirs = ({pick.element_id for pick in squads[m]} for m in (me, entry_id))
+        labels = await _read_labels(session, mine | theirs)
+
+    shared = mine & theirs
+
+    def compared_entry(manager_id: int) -> ComparedEntry:
+        return ComparedEntry(**dict(entries[manager_id]), active_chip=chips[manager_id])
+
+    def compared_picks(manager_id: int) -> list[ComparedPick]:
+        return [
+            ComparedPick(
+                **dict(labels[pick.element_id]),
+                element_id=pick.element_id,
+                squad_slot=pick.position,
+                multiplier=pick.multiplier,
+                is_captain=pick.is_captain,
+                is_vice_captain=pick.is_vice_captain,
+                shared=pick.element_id in shared,
+            )
+            for pick in squads[manager_id]
+        ]
+
+    stale = compute_stale([history], upstream_down=upstream_down, now=now, check_refresh=True)
+    return RivalSquadResponse(
+        gameweek=gameweek,
+        # While the first run is still going there is no finish time, so its start is used.
+        generated_at=run.finished_at or run.started_at,
+        status=status_of(stale, None),
+        partial=None,  # both squads are whole, or one of them is an error above
+        stale=stale,
+        league=league,
+        rival=compared_entry(entry_id),
+        me=compared_entry(me),
+        rival_picks=compared_picks(entry_id),
+        my_picks=compared_picks(me),
+        shared_element_ids=sorted(shared),
     )
