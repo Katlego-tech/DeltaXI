@@ -1,0 +1,60 @@
+[project]
+name = "deltaxi-backend"
+version = "0.1.0"
+description = "DeltaXI backend: FPL ingestion, metrics, strategies and the report API"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi>=0.168.4",
+    "httpx>=0.29.0",
+    "psycopg[binary]>=3.3.10",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "redis>=8.2.1",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "sqlmodel>=0.0.51",
+    "uvicorn>=0.58.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+# backend/alembic/ (migrations) would otherwise make the alembic package look first-party.
+known-third-party = ["alembic"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S603", "S608"]
+
+[tool.pyright]
+include = ["app", "alembic", "tests"]
+pythonVersion = "3.14"
+typeCheckingMode = "standard"
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5.0",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.8",
+    "testcontainers>=4.15.0",
+]

@@ -17,3 +17,28 @@
 /docs/
 /.claude/
 /Project Approach Document - DeltaXI Analytics Platform.pdf
+
+# Environment files: never commit them
+.env
+.env.*
+!.env.example
+
+# Python build output and caches
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node build output and caches
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo

@@ -1,0 +1,62 @@
+"""The FastAPI application."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from redis.asyncio import Redis
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+
+from app.api import health
+from app.config import Settings
+from app.db import create_engine
+from app.errors import ApiJSONResponse, install_error_handling
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings: Settings = app.state.settings
+    app.state.engine = create_engine(settings.database_url)
+    app.state.redis = Redis.from_url(settings.redis_url)
+    yield
+    await app.state.redis.aclose()
+    await app.state.engine.dispose()
+
+
+async def _revalidate_always(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+def create_app() -> FastAPI:
+    settings = Settings()
+    app = FastAPI(
+        title="DeltaXI",
+        lifespan=lifespan,
+        default_response_class=ApiJSONResponse,
+        # The API is JSON only and its contract is written by hand, so no generated docs.
+        openapi_url=None,
+        # A redirect would be a non-2xx response without the error body.
+        redirect_slashes=False,
+    )
+    app.state.settings = settings
+    app.state.fpl_client = None
+
+    install_error_handling(app)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[settings.cors_origin],
+        allow_methods=["GET"],
+        allow_headers=["Content-Type"],
+        expose_headers=["Retry-After"],
+        allow_credentials=False,
+    )
+    app.add_middleware(BaseHTTPMiddleware, dispatch=_revalidate_always)
+
+    app.include_router(health.router, prefix="/api/v1")
+    return app
+
+
+app = create_app()
