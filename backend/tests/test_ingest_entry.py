@@ -7,7 +7,6 @@ from typing import Any
 
 import httpx
 import pytest
-from app.ingest.entry import refresh_entry
 from fake_fpl import FETCHED_AT, FakeClock, FakeFpl, ok, recorded
 from ingest_rows import stored, when
 from redis.asyncio import Redis
@@ -18,6 +17,7 @@ from app import __main__ as cli
 from app.cache import TtlCache
 from app.fpl_client import FplClient
 from app.ingest import GameweekNotLive, RunInProgress
+from app.ingest.entry import refresh_entry
 from app.ingest.reference import refresh_reference
 from app.models import (
     ChipPlay,
@@ -72,8 +72,10 @@ async def refresh(
     assert (await refresh_reference(db, client, cache, now=clock.utc_now)).status == "complete"
     fpl.requests.clear()
 
-    async def run(entry_id: int = ME) -> IngestionRun:
-        return await refresh_entry(db, client, entry_id, size_cap=CAP, now=clock.utc_now)
+    async def run(entry_id: int = ME, *, earlier: timedelta = timedelta(0)) -> IngestionRun:
+        return await refresh_entry(
+            db, client, entry_id, size_cap=CAP, now=lambda: clock.utc_now() - earlier
+        )
 
     return run
 
@@ -227,12 +229,9 @@ async def test_a_re_run_adds_no_row_and_skips_picks_and_transfers(
 
 
 async def test_the_next_gameweek_fetches_picks_and_transfers_again(
-    db: AsyncSession, refresh: Refresh, clock: FakeClock, fpl: FakeFpl
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
 ) -> None:
-    week = timedelta(days=7).total_seconds()
-    clock.now -= week
-    assert (await refresh()).gameweek == G - 1
-    clock.now += week
+    assert (await refresh(earlier=timedelta(days=7))).gameweek == G - 1
     fpl.requests.clear()
     assert (await refresh()).gameweek == G
     assert fpl.paths == FIRST_RUN

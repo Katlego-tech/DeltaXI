@@ -1,7 +1,8 @@
 """The life of an `IngestionRun`. No other module may change a run's `status`."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 from sqlmodel import col, func, select
@@ -25,6 +26,15 @@ class IllegalTransition(Exception):
 
 class RunFailed(Exception):
     """A required step of a run did not succeed. The message becomes the run's error."""
+
+
+@contextmanager
+def known_values() -> Iterator[None]:
+    """Fails the run when FPL sends a position, status or chip that the model has no name for."""
+    try:
+        yield
+    except ValueError as error:
+        raise RunFailed(f"FPL sent a value DeltaXI does not know: {error}") from error
 
 
 def utc_now() -> datetime:
