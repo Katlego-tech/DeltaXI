@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 const ROW =
   "grid grid-cols-12 gap-y-2 border-t border-rule py-3 desk:table-row desk:border-0 desk:*:h-[60px]";
 const FIGURE = "col-span-4";
-const ANALYSIS = "col-span-12 desk:pl-12 desk:text-left";
+const ANALYSIS = "col-span-12 desk:py-2 desk:pl-12 desk:text-left";
 
 /** Every league in the API's order. Without a response it shows its headings and empty rows. */
 export function LeagueTable({ response }: { response?: LeaguesResponse }) {
