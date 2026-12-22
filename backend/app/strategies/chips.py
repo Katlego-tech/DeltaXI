@@ -16,7 +16,7 @@ from app.strategies import (
     expect_facts,
     needs_data_verdict,
 )
-from app.strategies._common import name_list
+from app.strategies._common import CHIP_NAMES, name_list
 
 
 class ChipAvailable(FactsModel):
@@ -135,8 +135,9 @@ def _special_gameweeks(ctx: StrategyContext, scan_through: int) -> Iterator[Spec
 
 
 def _summary(facts: ChipsFacts) -> str:
-    names = name_list(chip.name for chip in facts.chips_available)
-    sentences = [f"You have {facts.chips_count} chips available: {names}."]
+    names = name_list(CHIP_NAMES[chip.name] for chip in facts.chips_available)
+    chips = "chip" if facts.chips_count == 1 else "chips"
+    sentences = [f"You have {facts.chips_count} {chips} available: {names}."]
     sentences += [
         f"{special.kind.capitalize()} gameweek {special.gameweek}: "
         f"{name_list(special.team_short_names)} ({special.squad_player_count} of your players)."
@@ -148,7 +149,7 @@ def _summary(facts: ChipsFacts) -> str:
             f"{facts.scan_through_gameweek}."
         )
     sentences += [
-        f"{chip.name} expires after gameweek {chip.window_stop_gameweek}."
+        f"{CHIP_NAMES[chip.name]} expires after gameweek {chip.window_stop_gameweek}."
         for chip in facts.chips_available
         if chip.expires_this_gameweek
     ]

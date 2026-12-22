@@ -90,7 +90,7 @@ describe("the list", () => {
     await showStrategies();
     const row = item("Mini-league tactics");
     expect(within(row).getByText("Needs league data")).toBeVisible();
-    expect(row).toHaveTextContent("no private league has been ingested yet");
+    expect(row).toHaveTextContent("none of your private leagues has been analysed yet");
   });
 });
 

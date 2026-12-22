@@ -156,7 +156,7 @@ def needs_data_verdict(title: str, facts: NeedsDataFacts) -> Verdict:
     return Verdict(
         strategy_id=facts.strategy_id,
         outcome=VerdictOutcome.needs_league_data,
-        summary=f"{title} needs league data: no private league has been ingested yet.",
+        summary=f"{title} needs league data: none of your private leagues has been analysed yet.",
         fact_refs=[f"/missing/{index}" for index in range(len(facts.missing))],
     )
 

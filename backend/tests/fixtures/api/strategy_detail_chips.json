@@ -8,7 +8,7 @@
   "strategy_id": "chips",
   "title": "Chip timing",
   "league": null,
-  "facts_hash": "e906571cf4297e7d0c07ddf69cb115dc7d742c6e75b6149bfed9c56ccd6e0824",
+  "facts_hash": "0682e7e80ef94d20f786caf674cbdb18095e6231e393f0adc739e735477feaa5",
   "squad_facts_hash": "53ff20d062f424062720abfba419cc555eeab0836e154b83fa3b5a6fb60fc8e0",
   "facts": {
     "strategy_id": "chips",
@@ -52,7 +52,7 @@
   "verdict": {
     "strategy_id": "chips",
     "outcome": "on_track",
-    "summary": "You have 4 chips available: 3xc, bboost, freehit, wildcard. No blank or double gameweek is scheduled up to gameweek 19.",
+    "summary": "You have 4 chips available: Triple captain, Bench boost, Free hit, Wildcard. No blank or double gameweek is scheduled up to gameweek 19.",
     "fact_refs": [
       "/chips_count",
       "/chips_available/0/name",

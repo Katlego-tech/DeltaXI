@@ -628,7 +628,7 @@
       "verdict": {
         "strategy_id": "template",
         "outcome": "consider_action",
-        "summary": "You own 7 of the 15 template players (selected_by_percent at least 25.0). You lack 8: Groß (49.9%), Calafiori (47.7%), N.Jackson (37.1%), Isak (29.6%), Evanilson (29.2%), Cherki (28.6%), Gabriel (27.1%), Konsa (25.1%).",
+        "summary": "You own 7 of the 15 template players (owned by at least 25.0% of all managers). You lack 8: Groß (49.9%), Calafiori (47.7%), N.Jackson (37.1%), Isak (29.6%), Evanilson (29.2%), Cherki (28.6%), Gabriel (27.1%), Konsa (25.1%).",
         "fact_refs": [
           "/strategies/template/facts/threshold",
           "/strategies/template/facts/pool_size",
