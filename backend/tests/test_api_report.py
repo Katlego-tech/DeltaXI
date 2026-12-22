@@ -47,7 +47,7 @@ from app.models import (
     RunKind,
     RunStatus,
 )
-from app.narrative.prompts import narrative_input_hash, serialise
+from app.narrative.prompts import PROMPT_VERSION, narrative_input_hash, serialise
 from app.narrative.report_summary import report_payload
 from app.report.facts import IncompleteData, SquadFacts
 from app.snapshots import refresh_report
@@ -288,6 +288,7 @@ def store_outcome(session: Session, status: NarrativeStatus, **columns: Any) -> 
     row = stored_reports(session)[-1]
     payload = report_payload(SquadFacts.model_validate(row.facts))
     row.narrative_input_hash = narrative_input_hash(serialise(payload), MODEL)
+    row.prompt_version = PROMPT_VERSION
     row.summary_status = status
     row.narrative_generated_at = datetime.now(UTC)
     for name, value in columns.items():

@@ -429,6 +429,12 @@ def _resolve(pointer: str, payload: Mapping[str, Any]) -> _Node | None:
     return node
 
 
+def cited_value(pointer: str, payload: Mapping[str, Any]) -> Any:
+    """The value a `fact_refs` pointer leads to. None, like a null leaf, if it leads nowhere."""
+    node = _resolve(pointer, payload)
+    return node.value if node else None
+
+
 def _leaves(node: _Node, *, direct: bool) -> Iterator[_Leaf]:
     if isinstance(node.value, dict | list):
         names = node.value if isinstance(node.value, dict) else map(str, range(len(node.value)))

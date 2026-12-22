@@ -7,7 +7,7 @@ schema and the check that decides whether the output may be shown.
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Callable, Collection, Coroutine, Mapping
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Self
@@ -85,9 +85,11 @@ class _Ledger:
         self.output_tokens += usage.output_tokens
         self.cache_creation_tokens += written
         self.cache_read_tokens += read
-        if model not in self.prices:
+        price = self.prices.get(model)
+        if price is None:
             self.flag = "unknown_model"
-        price = self.prices.get(model) or self.prices[self.requested_model]
+            price = _highest(self.prices.values())
+            logger.warning("no price for model %r, costed at the highest of each price", model)
         self.cost += (
             usage.input_tokens * price.input
             + usage.output_tokens * price.output
@@ -117,6 +119,16 @@ class _Ledger:
             "stop_reason": last.stop_reason if last else None,
             "recommended_model": getattr(last and last.stop_details, "recommended_model", None),
         }
+
+
+def _highest(prices: Collection[ModelPrice]) -> ModelPrice:
+    """So that a guess at an unknown price errs towards reaching the spend ceiling early."""
+    return ModelPrice(
+        input=max(price.input for price in prices),
+        output=max(price.output for price in prices),
+        cache_read=max(price.cache_read for price in prices),
+        cache_write=max(price.cache_write for price in prices),
+    )
 
 
 class Narrator:

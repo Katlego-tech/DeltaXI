@@ -4,11 +4,14 @@ A request never waits for Claude. It serves the summary stored for exactly these
 over an earlier one that still holds, or starts a background generation and says so.
 """
 
+import json
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -21,6 +24,7 @@ from app.narrative.grounding import (
     CataloguePlayer,
     CatalogueTeam,
     GroundingViolation,
+    cited_value,
     validate,
 )
 from app.report.facts import SquadFacts, report_counts
@@ -109,12 +113,11 @@ async def narrative_block(
     input_hash = prompts.narrative_input_hash(facts_json, narrator.settings.narrative_model)
     if not request:
         return await _stored(session, report, input_hash) or _absent("not_requested")
-    if block := await _stored(session, report, input_hash) or _in_flight(report):
+    if block := await _stored(session, report, input_hash) or await _in_flight(session, report):
         return block
-    # The row lock makes this the only request, in any process, that can change the row. Another
-    # may have been first, so the row is read again.
-    await session.refresh(report, with_for_update=True)
-    if block := await _stored(session, report, input_hash) or _in_flight(report):
+    # Another request may be first, in any process, so once the lock is ours we look again.
+    await _lock_gameweek(session, report)
+    if block := await _stored(session, report, input_hash) or await _in_flight(session, report):
         return block
     if reason := await _unavailable(session, report, narrator, input_hash):
         return _absent(reason)
@@ -158,16 +161,31 @@ async def _stored(session: AsyncSession, report: Report, input_hash: str) -> Rep
     )
 
 
-def _in_flight(report: Report) -> ReportNarrative | None:
-    """Check 2."""
-    started_at = report.narrative_generated_at
-    if (
-        report.summary_status == NarrativeStatus.generating
-        and started_at is not None
-        and datetime.now(UTC) - started_at < GENERATION_DEADLINE
-    ):
-        return _generating()
-    return None
+async def _in_flight(session: AsyncSession, report: Report) -> ReportNarrative | None:
+    """Check 2: a summary of this gameweek is being written, if only for earlier facts."""
+    running = select(Report.id).where(
+        Report.manager_id == report.manager_id,
+        Report.gameweek == report.gameweek,
+        Report.summary_status == NarrativeStatus.generating,
+        col(Report.narrative_generated_at) > datetime.now(UTC) - GENERATION_DEADLINE,
+    )
+    return _generating() if (await session.exec(running)).first() else None
+
+
+async def _lock_gameweek(session: AsyncSession, report: Report) -> None:
+    """Lock every row of the gameweek until the next commit, and read them again.
+
+    Two requests may serve different rows, if a refresh came between them. The rows are locked
+    in one order, so that the two cannot block each other.
+    """
+    rows = (
+        select(Report)
+        .where(Report.manager_id == report.manager_id, Report.gameweek == report.gameweek)
+        .order_by(col(Report.id))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    (await session.exec(rows)).all()
 
 
 async def _unavailable(
@@ -205,13 +223,18 @@ async def _carry_over(
     input_hash: str,
     now: datetime,
 ) -> bool:
-    """Check 7: copy the newest summary of this gameweek if it holds for these facts too."""
+    """Check 7: copy the newest summary of this gameweek if it holds for these facts too.
+
+    Validating it again is not enough: a number that changed for one player may still be found at
+    another whom the same sentence cites.
+    """
     newest_first = (
         select(Report)
         .where(
             Report.manager_id == report.manager_id,
             Report.gameweek == report.gameweek,
             Report.summary_status == NarrativeStatus.ok,
+            Report.prompt_version == prompts.PROMPT_VERSION,
             Report.id != report.id,
         )
         .order_by(col(Report.generated_at).desc())
@@ -219,6 +242,12 @@ async def _carry_over(
     )
     source = (await session.exec(newest_first)).first()
     if source is None or source.summary is None:
+        return False
+    try:
+        old_payload = report_payload(SquadFacts.model_validate(source.facts))
+    except ValidationError:  # stored before the facts took their present shape
+        return False
+    if not cites_unchanged_facts(source.summary, old_payload, payload):
         return False
     if validate(source.summary, payload, await read_catalogue(session), "report"):
         return False
@@ -231,6 +260,21 @@ async def _carry_over(
     report.model = source.model
     report.narrative_generated_at = now
     _add_usage(report)
+    return True
+
+
+def cites_unchanged_facts(
+    summary: Mapping[str, Any], old: Mapping[str, Any], new: Mapping[str, Any]
+) -> bool:
+    """Whether every fact the summary cites is in both payloads, with the same type and value."""
+    for sentence in summary["sentences"]:
+        for pointer in sentence["fact_refs"]:
+            before, after = cited_value(pointer, old), cited_value(pointer, new)
+            # Compared as JSON, because in Python 1 == 1.0 == True.
+            if before is None or json.dumps(before, sort_keys=True) != json.dumps(
+                after, sort_keys=True
+            ):
+                return False
     return True
 
 
