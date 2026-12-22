@@ -88,6 +88,12 @@ describe("a player", () => {
     expect(within(row("P16")).getByRole("rowheader")).toHaveTextContent("INV MID");
   });
 
+  it("links to the player, who then leads back here", async () => {
+    await showLeague({ gw: "12" });
+    const link = within(row("P16")).getByRole("link", { name: "P16" });
+    expect(link).toHaveAttribute("href", "/players/9016?league=900&gw=12");
+  });
+
   it.each([
     ["P08", {}, "×2"],
     ["P15", {}, "Bench"],
@@ -157,6 +163,15 @@ describe("you against the leader", () => {
     expect(rows.map((r) => r.textContent)).toEqual(["P16×0×2−2", "P04×1×0+1", "P08×2×1+1", "P09×1×0+1", "P12×0×1−1"]);
   });
 
+  it.each([
+    [null, "/leagues/900/entries/102", "/players/9016?league=900"],
+    ["12", "/leagues/900/entries/102?gw=12", "/players/9016?league=900&gw=12"],
+  ])("links to both squads and to each player, gameweek %s", async (gw, squads, player) => {
+    await showLeague({ gw });
+    expect(await screen.findByRole("link", { name: "Compare both squads" })).toHaveAttribute("href", squads);
+    expect(within(comparison()).getByRole("link", { name: "P16" })).toHaveAttribute("href", player);
+  });
+
   it("compares with second place when I lead", async () => {
     await showLeague({ differentials: { body: { ...differentialsExample, compared_against: "second" } } });
     expect(await screen.findByRole("heading", { level: 2, name: "You lead this league" })).toBeVisible();
@@ -166,6 +181,7 @@ describe("you against the leader", () => {
   it("says when there is no difference", async () => {
     await showLeague({ differentials: { body: { ...differentialsExample, rows: [] } } });
     expect(await screen.findByText("You and Invented entry B have the same multipliers everywhere.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Compare both squads" })).toBeVisible();
   });
 
   it.each([
@@ -179,6 +195,7 @@ describe("you against the leader", () => {
     await showLeague({ differentials: { status: 409, body: apiError(code, details) } });
     expect(await within(comparison()).findByText(sentence)).toBeVisible();
     expect(within(comparison()).queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Compare both squads" })).not.toBeInTheDocument();
     expect(playersIn("Only you own")).toEqual(["P09", "P15"]);
   });
 
