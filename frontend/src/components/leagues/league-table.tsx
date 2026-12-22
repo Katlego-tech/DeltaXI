@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { CELL, Cell, ColumnHeader, ROW_NAME } from "@/components/shared/cell";
 import { Skeleton } from "@/components/shared/skeleton";
-import type { LeagueItem, LeaguesResponse } from "@/lib/api";
+import type { LeagueItem, LeagueRun, LeaguesResponse } from "@/lib/api";
 import { integer } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { leagueHref } from "./league-href";
@@ -86,6 +86,7 @@ const Figure = ({ label, value }: { label: string; value: number | null }) => (
 
 function Analysis({ league, gameweek }: { league: LeagueItem; gameweek: number }) {
   const { metrics_status, skip_reason, last_run } = league;
+  const failed = last_run?.status === "failed" && last_run;
   if (metrics_status) {
     return (
       <span className="flex flex-wrap items-center gap-x-2">
@@ -93,12 +94,18 @@ function Analysis({ league, gameweek }: { league: LeagueItem; gameweek: number }
         <Quiet>
           {league.n_entries} of {league.expected_entries} entries, GW{league.ingested_gameweek}
         </Quiet>
+        {failed && <Failed run={failed} />}
       </span>
     );
   }
   if (skip_reason) return <Quiet>{skip_reason}</Quiet>;
-  return <Quiet>{last_run?.status === "failed" ? "The last analysis failed" : `Not analysed for GW${gameweek} yet`}</Quiet>;
+  return failed ? <Failed run={failed} /> : <Quiet>Not analysed for GW{gameweek} yet</Quiet>;
 }
+
+/** The newest run may be of another gameweek than the list, so it is named. */
+const Failed = ({ run: { gameweek } }: { run: LeagueRun }) => (
+  <span className="text-notice">The {gameweek === null ? "last" : `GW${gameweek}`} analysis failed</span>
+);
 
 const Quiet = ({ children }: { children: ReactNode }) => <span className="text-muted-foreground">{children}</span>;
 
