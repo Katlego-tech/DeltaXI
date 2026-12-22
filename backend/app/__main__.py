@@ -48,7 +48,11 @@ async def run_command(argv: Sequence[str] | None = None) -> int:
     leagues.add_argument("--league", type=int, help="only the league with this id")
     leagues.add_argument("--gw", type=int, help="a gameweek other than the current one")
     leagues.add_argument(
-        "--force", action="store_true", help="fetch the picks of a finished gameweek all the same"
+        "--force",
+        action="store_true",
+        help="also fetch squads that FPL has already substituted, and those of a finished "
+        "gameweek, and undo FPL's automatic substitutions: the lineup set at the deadline is "
+        "stored, never the one after the substitutions",
     )
     arguments = parser.parse_args(argv)
 
@@ -145,6 +149,8 @@ async def _run_leagues(
         force=arguments.force,
         now=utc_now,
     )
+    if arguments.force:
+        print(f"{len(done.restored)} squads restored to their deadline lineup")
     return done.runs, done.refused
 
 

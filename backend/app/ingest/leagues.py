@@ -18,9 +18,11 @@ from app.fpl_client import (
     FplClient,
     FplError,
     FplNotFound,
+    Pick,
     StandingsResult,
 )
 from app.ingest import GameweekNotLive, StandingsNotStored
+from app.ingest.lineup import deadline_lineup
 from app.ingest.reference import current_event
 from app.ingest.runs import RunFailed, create_run, execute_run, known_values, utc_now
 from app.ingest.squads import gameweek_row, read_positions, store_picks
@@ -110,6 +112,7 @@ class LeaguePass:
     runs: list[IngestionRun] = field(default_factory=list[IngestionRun])
     refused: list[StandingsNotStored] = field(default_factory=list[StandingsNotStored])
     failed: set[int] = field(default_factory=set[int])  # entries, not tried again
+    restored: set[int] = field(default_factory=set[int])  # entries, stored with `force`
 
 
 def require_live(events: Iterable[Event], gw: int, now: datetime) -> Event:
@@ -187,9 +190,10 @@ async def ingest_league(
 ) -> IngestionRun:
     """Store the standings of an eligible league and the picks of everyone in it but me.
 
-    Picks that are already stored are not fetched again. Those of a finished gameweek may contain
-    automatic substitutions, so they are only fetched with `force`. The entries that failed in
-    `this_pass` are not tried, and those that fail here are added.
+    Picks that are already stored are not fetched again. Only the lineup of the deadline is ever
+    stored: a finished gameweek and a squad FPL has substituted are refused, or with `force`
+    fetched and restored. The entries that failed in `this_pass` are not tried, and those that
+    fail or are restored here are added.
 
     FPL sends the standings of today only. For a gameweek before the current one the stored ones
     are used, and never changed.
@@ -211,7 +215,9 @@ async def ingest_league(
         if not members:
             raise StandingsNotStored(gw, league_id)
     run = await create_run(session, RunKind.league, target_id=league_id, gameweek=gw, now=started)
-    tried_before = (this_pass or LeaguePass()).failed
+    this_pass = this_pass or LeaguePass()
+    tried_before = this_pass.failed
+    restored_now: list[int] = []
     stored_now: list[int] = []
 
     async def work() -> RunStatus:
@@ -239,10 +245,12 @@ async def ingest_league(
             try:
                 picks = await client.get_entry_picks(rival, gw)
                 failures_in_a_row = 0
+                lineup = deadline_lineup(picks, await read_positions(session, picks))
+                restored = lineup != picks.picks
                 # FPL can make its substitutions before it calls the gameweek finished.
-                if picks.automatic_subs and not force:
+                if restored and not force:
                     raise RunFailed("substituted: these are no longer the picks of the deadline")
-                await _store_rival(session, rival, gw, picks)
+                await _store_rival(session, rival, gw, picks, lineup)
                 await session.commit()
             except FplNotFound:  # that is an answer, not an outage
                 reason = "no_picks"
@@ -253,6 +261,8 @@ async def ingest_league(
                 reason = str(error)
             else:
                 stored_now.append(rival)
+                if restored:
+                    restored_now.append(rival)
                 continue
             logger.warning("league %s gameweek %s entry %s: %s", league_id, gw, rival, reason)
             failed.append(rival)
@@ -274,6 +284,10 @@ async def ingest_league(
         return await execute_run(session, client, run, work, now=now)
     finally:
         # Also after a failure: the standings and some picks may have been stored.
+        this_pass.restored.update(restored_now)
+        if force:
+            message = "league %s gameweek %s: %s squads restored to their deadline lineup"
+            logger.info(message, league_id, gw, len(restored_now))
         await rebuild_league_snapshots(
             session,
             redis,
@@ -348,11 +362,10 @@ async def _read_stored(session: AsyncSession, gw: int, managers: list[int]) -> s
 
 
 async def _store_rival(
-    session: AsyncSession, entry_id: int, gw: int, picks: EntryPicksResponse
+    session: AsyncSession, entry_id: int, gw: int, picks: EntryPicksResponse, lineup: list[Pick]
 ) -> None:
-    """Raises `RunFailed`, with nothing written, for a player or a chip DeltaXI does not know."""
-    await read_positions(session, picks)
+    """Raises `RunFailed`, with nothing written, for a chip DeltaXI does not know."""
     with known_values():
         gameweek = gameweek_row(entry_id, picks.entry_history, picks.active_chip)
     await upsert(session, [gameweek])
-    await store_picks(session, entry_id, gw, picks.picks)
+    await store_picks(session, entry_id, gw, lineup)
