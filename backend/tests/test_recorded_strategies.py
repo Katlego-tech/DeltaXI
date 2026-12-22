@@ -5,22 +5,28 @@ separate piece of code.
 """
 
 import json
+from collections import Counter
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
 import pytest
-from test_recorded_league import recorded
-from test_strategies import check_pointers
+from test_recorded_league import GAMEWEEK as LEAGUE_GW
+from test_recorded_league import LEAGUE_ID, STANDINGS, recorded, squad
+from test_recorded_league import PICKS as LEAGUE_PICKS
+from test_strategies import IDS, check_pointers, mini_league
 
 from app.config import Settings
+from app.metrics import LeagueEntryRow, leader_comparison, league_metrics
 from app.models import (
     ChipName,
     ChipPlay,
     ChipWindow,
     Fixture,
     GameweekPick,
+    LeagueEntry,
     Manager,
     ManagerGameweek,
     ManagerTransfer,
@@ -31,7 +37,14 @@ from app.models import (
     Team,
 )
 from app.report.facts import SquadFacts, StoredRows, derive_facts
-from app.strategies import PlayerView, StrategyContext, StrategyResultDraft, Thresholds, run_all
+from app.strategies import (
+    LeagueContext,
+    PlayerView,
+    StrategyContext,
+    StrategyResultDraft,
+    Thresholds,
+    run_all,
+)
 
 G, GW, ME = 16, 17, 1
 NOW = datetime(2026, 12, 22, tzinfo=UTC)
@@ -208,7 +221,7 @@ def facts(drafts: dict[str, StrategyResultDraft], strategy_id: str) -> dict[str,
 
 
 def test_every_strategy_gives_facts_and_a_verdict(drafts: dict[str, StrategyResultDraft]) -> None:
-    assert list(drafts) == ["template", "differentials", "fixture_swings", "captaincy", "chips"]
+    assert list(drafts) == IDS
     for draft in drafts.values():
         check_pointers(draft.facts, draft.verdict)
         stored = json.loads(json.dumps(draft.facts.model_dump(mode="json")))
@@ -281,3 +294,91 @@ def test_chips_match_the_recorded_history(
     names = {row["name"] for row in chips["chips_available"]}
     assert names == {"wildcard", "freehit", "bboost", "3xc"} - played
     assert names == {str(name) for name in context.squad.chips_available}
+
+
+@pytest.fixture(scope="module")
+def tactics(context: StrategyContext) -> StrategyResultDraft:
+    """Mini-league tactics in the recorded league of 80 entries, whose picks are from GW15."""
+    entries = [
+        LeagueEntry(
+            league_id=LEAGUE_ID,
+            manager_id=row["entry"],
+            gameweek=LEAGUE_GW,
+            **{name: row[name] for name in ("rank", "last_rank", "total", "event_total")},
+        )
+        for row in STANDINGS
+    ]
+    picks = [row for manager, slots in LEAGUE_PICKS.items() for row in squad(manager, slots)]
+    standings = [
+        LeagueEntryRow(manager_id=entry.manager_id, rank=entry.rank, total=entry.total)
+        for entry in entries
+    ]
+    league = LeagueContext(
+        league=mini_league(LEAGUE_ID),
+        entries=entries,
+        metrics=league_metrics(LEAGUE_ID, LEAGUE_GW, picks, ME, list(LEAGUE_PICKS), NOW),
+        comparison=leader_comparison(picks, standings, ME),
+    )
+    week = {"gameweek": LEAGUE_GW + 1, "squad_as_of_gameweek": LEAGUE_GW}
+    return run_all(replace(context, leagues=[league], **week))[-1]
+
+
+def test_mini_league_gap_matches_the_recorded_standings(tactics: StrategyResultDraft) -> None:
+    [leader] = [row for row in STANDINGS if row["rank"] == 1]
+    [mine] = [row for row in STANDINGS if row["entry"] == ME]
+    gap, left = leader["total"] - mine["total"], 38 - 15
+    facts = tactics.facts.model_dump(mode="json")
+    check_pointers(tactics.facts, tactics.verdict)
+    assert (tactics.strategy_id, tactics.league_id) == ("minileague", LEAGUE_ID)
+    assert (facts["leader_manager_id"], facts["leader_total"]) == (leader["entry"], leader["total"])
+    assert (facts["my_rank"], facts["my_total"]) == (mine["rank"], mine["total"])
+    assert (facts["gap"], facts["gameweeks_remaining"]) == (gap, left)
+    assert abs(Fraction(facts["points_per_gw_needed"]) - Fraction(gap, left)) <= Fraction(1, 200)
+    assert (facts["league_status"], facts["n_entries"], facts["expected_entries"]) == (
+        "complete",
+        80,
+        80,
+    )
+    chasing = Fraction(facts["points_per_gw_needed"]) >= 2
+    assert tactics.verdict.outcome == ("consider_action" if chasing else "on_track")
+    assert f"{gap} points behind the leader of league {LEAGUE_ID}" in tactics.verdict.summary
+
+
+def test_mini_league_rows_match_the_recorded_picks(tactics: StrategyResultDraft) -> None:
+    total: Counter[int] = Counter()
+    playing: Counter[int] = Counter()
+    for slots in LEAGUE_PICKS.values():
+        for element, multiplier in slots:
+            total[element] += multiplier
+            playing[element] += multiplier > 0
+    leader = next(row["entry"] for row in STANDINGS if row["rank"] == 1)
+    mine, theirs = ({e: m for e, m in LEAGUE_PICKS[manager]} for manager in (ME, leader))
+    exposure = {
+        element: 100 * mine.get(element, 0) - Fraction(100 * count, 80)
+        for element, count in total.items()
+    }
+    threats = sorted(total, key=lambda element: (exposure[element], -total[element], element))[:3]
+    delta = {element: mine.get(element, 0) - theirs.get(element, 0) for element in {*mine, *theirs}}
+    swings = sorted(filter(delta.get, delta), key=lambda element: (-abs(delta[element]), element))
+
+    facts = tactics.facts.model_dump(mode="json")
+    assert [row["element_id"] for row in facts["rank_threats"]] == threats
+    for row in facts["rank_threats"]:
+        element = row["element_id"]
+        assert row["web_name"] == ELEMENTS[element]["web_name"]
+        assert row["my_multiplier"] == mine.get(element, 0)
+        for field, exact in (
+            ("net_exposure_pp", exposure[element]),
+            ("ml_eo_pct", Fraction(100 * total[element], 80)),
+            ("ml_own_pct", Fraction(100 * playing[element], 80)),
+        ):
+            assert abs(Fraction(row[field]) - exact) <= Fraction(1, 200)
+    assert facts["differentials_vs_leader"] == [
+        {
+            "element_id": element,
+            "web_name": ELEMENTS[element]["web_name"],
+            "my_multiplier": mine.get(element, 0),
+            "rival_multiplier": theirs.get(element, 0),
+        }
+        for element in swings[:3]
+    ]

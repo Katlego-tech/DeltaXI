@@ -175,6 +175,7 @@ from app.strategies.captaincy import Captaincy  # noqa: E402
 from app.strategies.chips import Chips  # noqa: E402
 from app.strategies.differentials import Differentials  # noqa: E402
 from app.strategies.fixture_swings import FixtureSwings  # noqa: E402
+from app.strategies.minileague import MiniLeagueTactics  # noqa: E402
 from app.strategies.template import Template  # noqa: E402
 
 REGISTRY: tuple[Strategy, ...] = (
@@ -183,6 +184,7 @@ REGISTRY: tuple[Strategy, ...] = (
     FixtureSwings(),
     Captaincy(),
     Chips(),
+    MiniLeagueTactics(),
 )
 
 
