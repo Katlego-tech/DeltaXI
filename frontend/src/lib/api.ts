@@ -224,6 +224,16 @@ export interface MeResponse extends Envelope {
   leagues: LeaguesSummary;
 }
 
+export interface ReportResponse extends Envelope {
+  generated_at: ISODateTime;          // Report.generated_at: when the facts were built
+  gameweek: number;                   // SquadFacts.gameweek
+  squad_as_of_gameweek: number;       // SquadFacts.squad_as_of_gameweek
+  facts_hash: string;                 // Report.facts_hash, sha256 hex (report.md §6.4)
+  facts: SquadFacts;                  // §4, report.md §3.1 verbatim
+  counts: ReportCounts;               // narrative.md §6.3, copied verbatim, so every /counts/... ref resolves here
+  narrative: ReportNarrative;         // §3.7
+}
+
 /** The codes this version knows. The contract types `code` as a string, so others may arrive. */
 export type ErrorCode =
   | "not_found"
@@ -320,3 +330,7 @@ export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   if (!isHealth || !(response.ok || response.status === 503)) throw failure(response, body);
   return body as unknown as HealthResponse;
 }
+
+/** The report for `gw` as it stands in the address, or for the next gameweek. */
+export const getReport = (gw: string | null, signal?: AbortSignal) =>
+  apiGet<ReportResponse>(gw === null ? "/report" : `/report?gw=${encodeURIComponent(gw)}`, signal);
