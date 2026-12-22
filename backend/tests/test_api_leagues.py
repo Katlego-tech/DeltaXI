@@ -171,6 +171,8 @@ async def test_standings_without_a_finished_run_are_not_analysed(
 
 
 async def test_last_weeks_analysis_is_named_but_not_counted(leagues: Session) -> None:
+    add_gameweek(leagues, GAMEWEEK - 1, datetime.now(UTC) - timedelta(days=8))
+    add_standings(leagues, [{"manager_id": ME, "rank": 1, "total": 600}], gameweek=GAMEWEEK - 1)
     leagues.get_one(IngestionRun, RUN_ID).gameweek = GAMEWEEK - 1
     leagues.commit()
     found = await item()
