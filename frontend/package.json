@@ -10,7 +10,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next typegen && eslint . --max-warnings 0 && tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.9",
@@ -23,6 +24,7 @@
     "tailwind-merge": "3.7.3"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@tailwindcss/postcss": "4.3.5",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
