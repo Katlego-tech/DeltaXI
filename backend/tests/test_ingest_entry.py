@@ -1,0 +1,437 @@
+"""The entry refresh over the recorded responses of one public entry."""
+
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+import pytest
+from app.ingest.entry import refresh_entry
+from fake_fpl import FETCHED_AT, FakeClock, FakeFpl, ok, recorded
+from ingest_rows import stored, when
+from redis.asyncio import Redis
+from sqlmodel import SQLModel, func, select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from app import __main__ as cli
+from app.cache import TtlCache
+from app.fpl_client import FplClient
+from app.ingest import GameweekNotLive, RunInProgress
+from app.ingest.reference import refresh_reference
+from app.models import (
+    ChipPlay,
+    GameweekPick,
+    IngestionRun,
+    LeagueEligibility,
+    Manager,
+    ManagerGameweek,
+    ManagerTransfer,
+    MiniLeague,
+    RunKind,
+    RunStatus,
+)
+
+ME = 1
+G = 16
+CAP = 100
+ENTRY: dict[str, Any] = json.loads(recorded("entry_1.json"))
+HISTORY: dict[str, Any] = json.loads(recorded("entry_1_history.json"))
+TRANSFERS: list[dict[str, Any]] = json.loads(recorded("entry_1_transfers.json"))
+PICKS: dict[str, Any] = json.loads(recorded("picks_1_gw16.json"))
+LEAGUES: list[dict[str, Any]] = ENTRY["leagues"]["classic"]
+FIRST_RUN = ["entry/1/", "entry/1/history/", "entry/1/event/16/picks/", "entry/1/transfers/"]
+RE_RUN = FIRST_RUN[:2]
+ENTRY_TABLES: list[type[SQLModel]] = [
+    Manager,
+    ManagerGameweek,
+    ChipPlay,
+    GameweekPick,
+    ManagerTransfer,
+    MiniLeague,
+]
+COUNTS = {
+    "Manager": 1,
+    "ManagerGameweek": len(HISTORY["current"]),
+    "ChipPlay": len(HISTORY["chips"]),
+    "GameweekPick": 15,
+    "ManagerTransfer": len(TRANSFERS),
+    "MiniLeague": len(LEAGUES),
+}
+NOTHING = dict.fromkeys(COUNTS, 0)
+
+type Refresh = Callable[..., Any]
+
+
+@pytest.fixture
+async def refresh(
+    db: AsyncSession, client: FplClient, redis: Redis, clock: FakeClock, fpl: FakeFpl
+) -> Refresh:
+    """Refresh an entry, with the reference data stored and its requests forgotten."""
+    cache = TtlCache(redis, monotonic=clock.monotonic)
+    assert (await refresh_reference(db, client, cache, now=clock.utc_now)).status == "complete"
+    fpl.requests.clear()
+
+    async def run(entry_id: int = ME) -> IngestionRun:
+        return await refresh_entry(db, client, entry_id, size_cap=CAP, now=clock.utc_now)
+
+    return run
+
+
+async def counts(db: AsyncSession) -> dict[str, int]:
+    return {
+        table.__name__: (await db.exec(select(func.count()).select_from(table))).one()
+        for table in ENTRY_TABLES
+    }
+
+
+async def entry_runs(db: AsyncSession) -> list[IngestionRun]:
+    return [run for run in await stored(db, IngestionRun) if run.kind == RunKind.entry]
+
+
+# --- Load my squad ---
+
+
+async def test_the_squad_is_stored_as_of_the_current_gameweek(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    run = await refresh()
+    assert fpl.paths == FIRST_RUN  # never the next gameweek's picks
+    assert await counts(db) == COUNTS
+
+    (row,) = await entry_runs(db)
+    assert row == run
+    assert (row.target_id, row.gameweek) == (ME, G)
+    assert (row.status, row.request_count, row.error) == (RunStatus.complete, 4, None)
+
+    picks = {pick.element_id: pick.model_dump() for pick in await stored(db, GameweekPick)}
+    assert picks == {
+        sent["element"]: {
+            "manager_id": ME,
+            "gameweek": G,
+            "element_id": sent["element"],
+            "position": sent["position"],
+            "multiplier": sent["multiplier"],
+            "is_captain": sent["is_captain"],
+            "is_vice_captain": sent["is_vice_captain"],
+        }
+        for sent in PICKS["picks"]
+    }
+
+
+async def test_manager_and_gameweeks(db: AsyncSession, refresh: Refresh, clock: FakeClock) -> None:
+    await refresh()
+    (manager,) = await stored(db, Manager)
+    assert manager.model_dump(exclude={"updated_at"}) == {
+        "id": ME,
+        "entry_name": ENTRY["name"],
+        "player_name": f"{ENTRY['player_first_name']} {ENTRY['player_last_name']}",
+        "is_me": True,
+        "started_event": ENTRY["started_event"],
+    }
+    assert FETCHED_AT < manager.updated_at <= clock.utc_now()
+
+    chips = {chip["event"]: chip["name"] for chip in HISTORY["chips"]}
+    rows = {row.gameweek: row for row in await stored(db, ManagerGameweek)}
+    # For G the picks response is the source: here its total and rank differ from the history's.
+    assert PICKS["entry_history"] != HISTORY["current"][-1]
+    for sent in [*HISTORY["current"][:-1], PICKS["entry_history"]]:
+        numbers = rows[sent["event"]].model_dump(exclude={"manager_id", "gameweek", "active_chip"})
+        assert numbers == {name: sent[name] for name in numbers}
+        assert rows[sent["event"]].active_chip == chips.get(sent["event"])
+    assert rows[G].active_chip == PICKS["active_chip"]
+
+
+async def test_chips_and_every_transfer(db: AsyncSession, refresh: Refresh) -> None:
+    await refresh()
+    plays = {(play.name, play.gameweek, play.played_at) for play in await stored(db, ChipPlay)}
+    assert plays == {(c["name"], c["event"], when(c["time"])) for c in HISTORY["chips"]}
+
+    names = ("event", "element_in", "element_in_cost", "element_out", "element_out_cost")
+    assert {
+        (
+            row.time,
+            row.gameweek,
+            row.element_in_id,
+            row.element_in_cost,
+            row.element_out_id,
+            row.element_out_cost,
+        )
+        for row in await stored(db, ManagerTransfer)
+    } == {(when(sent["time"]), *(sent[name] for name in names)) for sent in TRANSFERS}
+
+
+async def test_every_league_is_stored_with_its_eligibility(
+    db: AsyncSession, refresh: Refresh
+) -> None:
+    await refresh()
+    leagues = {league.id: league for league in await stored(db, MiniLeague)}
+    for sent in LEAGUES:
+        league = leagues[sent["id"]]
+        assert (league.name, league.league_type) == (sent["name"], sent["league_type"])
+        assert league.size == sent["rank_count"]
+        if sent["league_type"] == "s":
+            assert league.eligibility == LeagueEligibility.skipped_public
+        elif sent["rank_count"] > CAP:
+            assert league.eligibility == LeagueEligibility.skipped_size
+        else:
+            assert league.eligibility == LeagueEligibility.eligible
+    assert {league.eligibility for league in leagues.values()} == set(LeagueEligibility)
+
+
+async def test_league_size_and_type_at_the_edges(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl, caplog: pytest.LogCaptureFixture
+) -> None:
+    sizes = [("x", CAP), ("x", CAP + 1), ("q", CAP), ("q", CAP), ("s", 1)]
+    classic = [
+        {**league, "league_type": kind, "rank_count": size}
+        for league, (kind, size) in zip(LEAGUES, sizes, strict=False)
+    ]
+    fpl.queue = [ok({**ENTRY, "leagues": {"classic": classic}})]
+    await refresh()
+    leagues = {league.id: league for league in await stored(db, MiniLeague)}
+    assert [
+        (leagues[sent["id"]].league_type, leagues[sent["id"]].eligibility.value) for sent in classic
+    ] == [
+        ("x", "eligible"),
+        ("x", "skipped_size"),
+        ("q", "eligible"),
+        ("q", "eligible"),
+        ("s", "skipped_public"),
+    ]
+    assert [record.message for record in caplog.records if "league_type" in record.message] == [
+        "unknown league_type 'q'"
+    ]
+
+
+# --- Running it again ---
+
+
+async def test_a_re_run_adds_no_row_and_skips_picks_and_transfers(
+    db: AsyncSession, refresh: Refresh, clock: FakeClock, fpl: FakeFpl
+) -> None:
+    await refresh()
+    discovered = {league.id: league.discovered_at for league in await stored(db, MiniLeague)}
+    fpl.requests.clear()
+    clock.now += 3600
+    again = await refresh()
+    assert fpl.paths == RE_RUN
+    assert (again.status, again.request_count) == (RunStatus.complete, 2)
+    assert await counts(db) == COUNTS
+    assert {row.id: row.discovered_at for row in await stored(db, MiniLeague)} == discovered
+
+    # The history is the newer source now, and the chip of G is still known.
+    g = await db.get_one(ManagerGameweek, (ME, G))
+    assert g.total_points == HISTORY["current"][-1]["total_points"]
+    assert g.active_chip == PICKS["active_chip"]
+
+
+async def test_the_next_gameweek_fetches_picks_and_transfers_again(
+    db: AsyncSession, refresh: Refresh, clock: FakeClock, fpl: FakeFpl
+) -> None:
+    week = timedelta(days=7).total_seconds()
+    clock.now -= week
+    assert (await refresh()).gameweek == G - 1
+    clock.now += week
+    fpl.requests.clear()
+    assert (await refresh()).gameweek == G
+    assert fpl.paths == FIRST_RUN
+    assert await counts(db) == {**COUNTS, "GameweekPick": 30}
+
+
+async def test_picks_stored_without_an_entry_run_do_not_hide_the_transfers(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    """The entry was a rival first: a league run stored its picks and never its transfers."""
+    sent = {pick["element"] for pick in PICKS["picks"]}
+    others = {row["element_out"] for row in TRANSFERS} - sent
+    db.add(Manager(id=ME, entry_name="Team 1", player_name="M", is_me=False, updated_at=FETCHED_AT))
+    await db.flush()
+    db.add(
+        GameweekPick(
+            manager_id=ME,
+            gameweek=G,
+            element_id=min(others),
+            position=1,
+            multiplier=1,
+            is_captain=False,
+            is_vice_captain=False,
+        )
+    )
+    await db.commit()
+    await refresh()
+    assert fpl.paths == FIRST_RUN
+    assert await counts(db) == COUNTS  # and a pick FPL did not send is gone
+
+
+async def test_another_entry_id_becomes_the_only_me(db: AsyncSession, refresh: Refresh) -> None:
+    db.add(Manager(id=7, entry_name="T", player_name="M", is_me=True, updated_at=FETCHED_AT))
+    await db.commit()
+    assert (await refresh()).status == RunStatus.complete
+    assert {row.id: row.is_me for row in await stored(db, Manager)} == {7: False, ME: True}
+
+
+# --- Refusals and failures ---
+
+
+async def test_an_unknown_entry_is_refused(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    run = await refresh(0)
+    assert fpl.paths == ["entry/0/"]
+    assert (run.status, run.error) == (RunStatus.failed, "FPL has no entry 0")
+    assert (run.target_id, run.request_count) == (0, 1)
+    assert await counts(db) == NOTHING
+
+
+async def test_picks_that_are_not_published_yet(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    fpl.queue = [ok(ENTRY), ok(HISTORY), httpx.Response(404)]
+    run = await refresh()
+    assert run.status == RunStatus.failed
+    assert run.error == "picks for gameweek 16 are not yet available from FPL"
+    assert await counts(db) == NOTHING
+
+
+@pytest.mark.parametrize("answered", [1, 2, 3])
+async def test_any_failed_request_fails_the_run_with_no_domain_rows(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl, answered: int
+) -> None:
+    bodies = [ENTRY, HISTORY, PICKS]
+    fpl.queue = [ok(body) for body in bodies[:answered]]
+    fpl.queue += [httpx.Response(503) for _ in range(4)]
+    run = await refresh()
+    assert run.status == RunStatus.failed
+    assert run.error is not None and FIRST_RUN[answered] in run.error
+    assert run.request_count == answered + 4
+    assert await counts(db) == NOTHING
+
+    assert (await refresh()).status == RunStatus.complete
+    assert await counts(db) == COUNTS
+
+
+async def test_a_chip_the_model_does_not_know_fails_loudly(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    fpl.queue = [ok(ENTRY), ok(HISTORY), ok({**PICKS, "active_chip": "mystery"})]
+    run = await refresh()
+    assert run.status == RunStatus.failed
+    assert run.error is not None and "mystery" in run.error
+    assert await counts(db) == NOTHING
+
+
+async def test_players_that_are_not_stored_are_named_as_the_cause(
+    db: AsyncSession, client: FplClient, clock: FakeClock
+) -> None:
+    run = await refresh_entry(db, client, ME, size_cap=CAP, now=clock.utc_now)
+    assert run.status == RunStatus.failed
+    assert run.error is not None and "refresh-reference" in run.error
+    assert await counts(db) == NOTHING
+
+
+async def test_before_the_first_deadline_there_is_nothing_to_show(
+    db: AsyncSession, client: FplClient, fpl: FakeFpl
+) -> None:
+    with pytest.raises(GameweekNotLive) as caught:
+        await refresh_entry(
+            db, client, ME, size_cap=CAP, now=lambda: datetime(2026, 8, 1, tzinfo=UTC)
+        )
+    assert caught.value.gw is None
+    assert fpl.paths == ["bootstrap-static/"]
+    assert await stored(db, IngestionRun) == []
+    assert await counts(db) == NOTHING
+
+
+async def test_a_second_run_at_the_same_time_is_refused(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    db.add(
+        IngestionRun(
+            kind=RunKind.entry,
+            target_id=ME,
+            gameweek=G,
+            status=RunStatus.running,
+            started_at=FETCHED_AT,
+        )
+    )
+    await db.commit()
+    with pytest.raises(RunInProgress):
+        await refresh()
+    assert fpl.requests == []
+
+
+# --- The command line ---
+
+
+@pytest.fixture
+def command(
+    environment: pytest.MonkeyPatch, redis: Redis, fpl: FakeFpl, clock: FakeClock
+) -> Callable[..., Any]:
+    def client(cache: TtlCache) -> FplClient:
+        return FplClient(
+            cache,
+            transport=httpx.MockTransport(fpl.handle),
+            monotonic=clock.monotonic,
+            sleep=clock.sleep,
+            now=clock.utc_now,
+        )
+
+    environment.setattr(cli, "FplClient", client)
+    environment.setattr(cli, "utc_now", clock.utc_now)
+    environment.setenv("DELTAXI_ENTRY_ID", str(ME))
+    return cli.run_command
+
+
+async def test_the_commands_store_the_squad(
+    db: AsyncSession, command: Callable[..., Any], fpl: FakeFpl, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert await command(["refresh-reference"]) == 0
+    assert await command(["refresh-entry"]) == 0
+    assert fpl.paths == ["bootstrap-static/", "fixtures/", *FIRST_RUN]
+    assert await counts(db) == COUNTS
+    assert capsys.readouterr().out.splitlines() == [
+        "reference run for gameweek 16: complete, 2 FPL requests",
+        "entry run for gameweek 16: complete, 4 FPL requests",
+    ]
+    assert await command(["refresh-reference", "--force"]) == 0
+    assert fpl.paths[-2:] == ["bootstrap-static/", "fixtures/"]
+
+
+async def test_a_failed_command_says_why_and_exits_1(
+    command: Callable[..., Any], fpl: FakeFpl, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fpl.queue = [httpx.Response(403)]
+    assert await command(["refresh-reference"]) == 1
+    assert "FPL answered 403" in capsys.readouterr().err
+
+
+async def test_refresh_entry_needs_an_entry_id(
+    command: Callable[..., Any],
+    environment: pytest.MonkeyPatch,
+    fpl: FakeFpl,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    environment.delenv("DELTAXI_ENTRY_ID")
+    assert await command(["refresh-entry"]) == 1
+    assert "DELTAXI_ENTRY_ID" in capsys.readouterr().err
+    assert fpl.requests == []
+
+
+async def test_a_refusal_is_explained(
+    command: Callable[..., Any], clock: FakeClock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clock.now -= timedelta(days=200).total_seconds()
+    assert await command(["refresh-entry"]) == 1
+    assert "no deadline has passed yet this season" in capsys.readouterr().err
+
+
+async def test_an_unreachable_database_is_explained(
+    command: Callable[..., Any],
+    environment: pytest.MonkeyPatch,
+    closed_port: int,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    environment.setenv("DELTAXI_DATABASE_URL", f"postgresql+psycopg://127.0.0.1:{closed_port}/x")
+    assert await command(["refresh-reference"]) == 1
+    assert "database" in capsys.readouterr().err
