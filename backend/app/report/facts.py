@@ -6,20 +6,19 @@ calls FPL, reads the clock or fills in a missing value: incomplete data raises.
 
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
     AwareDatetime,
     BaseModel,
-    BeforeValidator,
     ConfigDict,
-    PlainSerializer,
 )
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -43,9 +42,11 @@ from app.models import (
     Team,
 )
 from app.numbers import fdr_average
+from app.schemas import PositionName
 
 LAST_GAMEWEEK = 38
 SQUAD_SIZE = 15
+STARTERS = 11  # slots 1 to 11, then the bench
 # FPL's `game_settings.transfers_sell_on_fee`: the share of a price rise it keeps on a sale.
 TRANSFERS_SELL_ON_FEE = Decimal("0.5")
 
@@ -61,24 +62,22 @@ class GameweekOutOfRange(ValueError):
 class IncompleteData(Exception):
     """A row the facts need is not stored. `missing` names it."""
 
+    _PREFIX = "incomplete data: "
+
     def __init__(self, missing: str) -> None:
-        super().__init__(f"incomplete data: {missing}")
+        super().__init__(f"{self._PREFIX}{missing}")
         self.missing = missing
+
+    @classmethod
+    def missing_in(cls, error: str) -> str | None:
+        """What was missing, from the text of this error on a run; None for any other text."""
+        return error.removeprefix(cls._PREFIX) if error.startswith(cls._PREFIX) else None
 
 
 # --- The facts ---
 
 
-def _position_from_name(value: Any) -> Any:
-    return Position[value] if isinstance(value, str) and value in Position.__members__ else value
-
-
 UtcTimestamp = Annotated[AwareDatetime, AfterValidator(lambda moment: moment.astimezone(UTC))]
-PositionName = Annotated[
-    Position,
-    BeforeValidator(_position_from_name),
-    PlainSerializer(lambda position: position.name, return_type=str, when_used="json"),
-]
 
 
 class PurchaseSource(StrEnum):
@@ -184,6 +183,39 @@ def facts_hash(facts: SquadFacts) -> str:
     payload = facts.model_dump(mode="json", exclude={"source"})
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class ReportWindows(_Facts):
+    short: int  # gameweeks behind next3_avg_fdr
+    long: int  # and behind next5_avg_fdr
+
+
+class ReportCounts(_Facts):
+    """Counts over the facts, so that a sentence can cite them like any other fact."""
+
+    players: int
+    starters: int
+    bench: int
+    players_by_position: Mapping[str, int]
+    flags_total: int
+    flags_by_kind: Mapping[FlagKind, int]
+    windows: ReportWindows
+
+
+def report_counts(facts: SquadFacts) -> ReportCounts:
+    players = facts.players.values()
+    starters = sum(player.squad_slot <= STARTERS for player in players)
+    positions = Counter(player.position for player in players)
+    kinds = Counter(flag.kind for flag in facts.flags)
+    return ReportCounts(
+        players=len(players),
+        starters=starters,
+        bench=len(players) - starters,
+        players_by_position={position.name: positions[position] for position in Position},
+        flags_total=len(facts.flags),
+        flags_by_kind={kind: kinds[kind] for kind in FlagKind},
+        windows=ReportWindows(short=3, long=5),
+    )
 
 
 # --- Reading ---
