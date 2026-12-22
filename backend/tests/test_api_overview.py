@@ -314,7 +314,7 @@ async def test_i_am_not_in_the_standings_yet(
     assert response.json()["error"]["code"] == "my_picks_missing"
 
 
-@pytest.mark.parametrize("endpoint", ["overview"])
+@pytest.mark.parametrize("endpoint", ["overview", "differentials"])
 @pytest.mark.parametrize(
     ("league", "query", "param", "location"),
     [
