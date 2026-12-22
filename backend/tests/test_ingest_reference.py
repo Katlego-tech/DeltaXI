@@ -10,9 +10,6 @@ from typing import Any
 
 import httpx
 import pytest
-from app.ingest import RunInProgress
-from app.ingest.reference import refresh_reference
-from app.ingest.runs import IllegalTransition, create_run, move_run
 from fake_fpl import FETCHED_AT, FakeClock, FakeFpl, ok, recorded
 from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
@@ -21,6 +18,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.cache import TtlCache
 from app.fpl_client import FplClient
+from app.ingest import RunInProgress
+from app.ingest.reference import refresh_reference
+from app.ingest.runs import IllegalTransition, create_run, move_run
 from app.models import (
     ChipWindow,
     Fixture,
@@ -77,8 +77,8 @@ async def counts(db: AsyncSession) -> dict[str, int]:
 
 async def stored[Row: SQLModel](db: AsyncSession, table: type[Row]) -> list[Row]:
     """Every row, read again from the database."""
-    db.expire_all()
-    return list((await db.exec(select(table))).all())
+    again = {"populate_existing": True}
+    return list((await db.exec(select(table), execution_options=again)).all())
 
 
 def when(text: str | None) -> datetime | None:
