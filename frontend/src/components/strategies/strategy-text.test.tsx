@@ -262,28 +262,31 @@ describe("an explanation being written", () => {
     const answer = (body: StrategyDetailResponse) => void (opened.replies["/strategies/captaincy"] = { body });
     return { ...opened, answer };
   }
+  /** The strategy's addresses asked for; the league names are another request. */
+  const asked = ({ mock }: ReturnType<typeof openStrategy>["fetchMock"]) =>
+    mock.calls.map(([input]) => String(input)).filter((url) => url.includes("/strategies/"));
   const wait = (seconds: number) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
 
   it("asks for the same address again after the seconds the API names, until the text is there", async () => {
     const { fetchMock, answer } = await startPolling();
     expect(fact(`${at}/options/0/ep_next`)).toHaveTextContent("7.0");
     await wait(4);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(asked(fetchMock)).toHaveLength(1);
     answer(captaincyExample);
     await wait(2);
     expect(within(meaning()).getByText(application![0]!.text)).toBeVisible();
     await wait(30);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(String(fetchMock.mock.calls[0]?.[0]));
+    expect(asked(fetchMock)).toHaveLength(2);
+    expect(asked(fetchMock)[1]).toBe(asked(fetchMock)[0]);
   });
 
   it("stops when the reader leaves", async () => {
     const { fetchMock, unmount } = await startPolling();
     await wait(6);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(asked(fetchMock)).toHaveLength(2);
     unmount();
     await wait(60);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(asked(fetchMock)).toHaveLength(2);
   });
 
   it("replaces the whole screen when a poll brings other facts", async () => {
@@ -308,16 +311,16 @@ describe("an explanation being written", () => {
   it("stops after 60 polls until asked to check again, which keeps the focus", async () => {
     const { fetchMock, answer } = await startPolling();
     await wait(330);
-    expect(fetchMock).toHaveBeenCalledTimes(61);
+    expect(asked(fetchMock)).toHaveLength(61);
     expect(within(meaning()).getByText("The explanation is still being written.")).toBeVisible();
     await wait(60);
-    expect(fetchMock).toHaveBeenCalledTimes(61);
+    expect(asked(fetchMock)).toHaveLength(61);
     answer(captaincyExample);
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(
       screen.getByRole("button", { name: "Check again" }),
     );
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "What it means for you" }));
     expect(await within(meaning()).findByText(application![0]!.text)).toBeVisible();
-    expect(fetchMock).toHaveBeenCalledTimes(62);
+    expect(asked(fetchMock)).toHaveLength(62);
   });
 });

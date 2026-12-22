@@ -10,6 +10,13 @@ import { cn } from "@/lib/utils";
 export const ROW =
   "grid grid-cols-12 items-end gap-y-2 border-t border-rule py-3 desk:table-row desk:border-0";
 
+/**
+ * A cell that stays while the rest of its row scrolls sideways under it. `--row` is the row's fill.
+ * The first one also covers the frame's padding beside it.
+ */
+export const PINNED =
+  "desk:sticky desk:z-1 desk:bg-(--row,var(--card)) desk:first:left-(--sheet-pad) desk:first:shadow-[-12px_0_0_var(--row,var(--card)),calc(-1*var(--sheet-pad))_0_0_var(--card)]";
+
 export interface Column {
   name: ReactNode;
   /** In px. A column without one takes what is left. */

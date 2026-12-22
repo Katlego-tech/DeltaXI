@@ -15,7 +15,7 @@ import type { FactsProps } from "./strategy-facts";
 const EVERYONE = 1_000;
 
 export function TemplateFacts(props: FactsProps<Facts>) {
-  const { facts, at, gw, from } = props;
+  const { facts, at, gw, from, nameOf } = props;
   const { threshold, pool_size, owned_count, lacking_count, owned, lacking, leagues } = facts;
   if (pool_size === 0) return (
       <Empty>
@@ -68,7 +68,14 @@ export function TemplateFacts(props: FactsProps<Facts>) {
       ) : (
         <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-8 desk:grid-cols-2 desk:gap-12">
           {leagues.map((league, i) => (
-            <League key={league.league_id} league={league} at={`${at}/leagues/${i}`} from={from} gw={gw} />
+            <League
+              key={league.league_id}
+              league={league}
+              name={nameOf(league.league_id)}
+              at={`${at}/leagues/${i}`}
+              from={from}
+              gw={gw}
+            />
           ))}
         </div>
       )}
@@ -111,15 +118,18 @@ function Players({ name, players, at: list, from, empty }: PlayersProps) {
 
 interface LeagueProps extends Pick<FactsProps<Facts>, "at" | "from" | "gw"> {
   league: TemplateLeagueFacts;
+  name: string;
 }
 
-function League({ league, at, from, gw }: LeagueProps) {
+function League({ league, name, at, from, gw }: LeagueProps) {
   const { league_id, league_status, n_entries, expected_entries, threshold, owned_count, pool_size, lacking } = league;
   return (
     <Section
       title={
-        <Link href={leagueHref(String(league_id), { gw })} className={TEXT_LINK}>
-          League <span data-fact={`${at}/league_id`}>{league_id}</span>
+        <Link href={leagueHref(String(league_id), { gw })} className={cn("block w-fit max-w-full", TEXT_LINK)}>
+          <span data-fact={`${at}/league_id`} title={name} className="block truncate">
+            {name}
+          </span>
         </Link>
       }
     >
