@@ -70,13 +70,14 @@ MANAGER_LEVEL: dict[str, Any] = {
     "manager_id": 1,
     "gameweek": 13,
     "squad_as_of_gameweek": 12,
+    "squad_from_gameweek": 12,
     "bank": 5,
     "squad_value": 1000,
     "overall_rank": 100000,
     "chips_available": ["wildcard", "freehit", "bboost", "3xc"],
 }
 EXPECTED = {**MANAGER_LEVEL, **EXAMPLE}
-EXPECTED_HASH = "53ff20d062f424062720abfba419cc555eeab0836e154b83fa3b5a6fb60fc8e0"
+EXPECTED_HASH = "5e4439f04272edd842c7f8f25644711f09aaa0d40fc3d7e23e5fe64bde97651e"
 
 ME, GW, G = 1, 13, 12
 TOUGH_RUN_FDR = Decimal("3.67")
@@ -163,6 +164,7 @@ def previous_fixtures() -> Iterator[Fixture]:
 
 def worked_rows() -> StoredRows:
     """The stored rows behind the worked example, new objects on every call."""
+    numbers = gameweek_row(G, overall_rank=100000, bank=5, value=1000)
     facts = EXAMPLE["players"].values()
     names = {f["opponent_team_id"]: f["opponent_short_name"] for p in facts for f in p["fixtures"]}
     # The design names only the squad's teams in full. No fact reads another team's name.
@@ -192,19 +194,8 @@ def worked_rows() -> StoredRows:
             started_event=1,
             updated_at=FETCHED,
         ),
-        manager_gameweek=ManagerGameweek(
-            manager_id=ME,
-            gameweek=G,
-            overall_rank=100000,
-            bank=5,
-            value=1000,
-            # Required columns no fact reads.
-            points=0,
-            total_points=0,
-            event_transfers=0,
-            event_transfers_cost=0,
-            points_on_bench=0,
-        ),
+        manager_gameweek=numbers,
+        squad_gameweek=numbers,
         picks=[
             GameweekPick(
                 manager_id=ME,
@@ -249,6 +240,22 @@ def worked_rows() -> StoredRows:
         chip_plays=[],
         transfers=[],
         picks_fetched_at=PICKS_FETCHED,
+    )
+
+
+def gameweek_row(gameweek: int, *, overall_rank: int, bank: int, value: int) -> ManagerGameweek:
+    return ManagerGameweek(
+        manager_id=ME,
+        gameweek=gameweek,
+        overall_rank=overall_rank,
+        bank=bank,
+        value=value,
+        # Required columns no fact reads.
+        points=0,
+        total_points=0,
+        event_transfers=0,
+        event_transfers_cost=0,
+        points_on_bench=0,
     )
 
 
@@ -480,6 +487,116 @@ async def test_source_is_the_newest_of_the_rows_read(
     assert facts.source.fixtures_fetched_at == newest + timedelta(minutes=1)
     assert facts.source.picks_fetched_at == newer_run
     assert facts_hash(facts) == EXPECTED_HASH
+
+
+# --- After a Free Hit ---
+
+S = G - 1
+ALYSSON, ISAK = 52, 379
+
+
+def play_free_hit(session: Session) -> None:
+    """The stored squad becomes that of GW11, and another one is fielded in GW12 on a Free Hit.
+
+    Constructed, not a manager's data: Isak is in for Alysson, Raya is captain instead of Haaland,
+    and Haaland was bought again that week. Every player is real.
+    """
+    numbers = session.get_one(ManagerGameweek, (ME, G))
+    session.add(gameweek_row(S, overall_rank=200000, bank=numbers.bank, value=numbers.value))
+    numbers.bank, numbers.value, numbers.active_chip = 31, 1012, ChipName.freehit
+    if session.get(Player, ISAK) is None:
+        liverpool = session.exec(select(Team).where(Team.short_name == "LIV")).one()
+        session.add(
+            Player(
+                id=ISAK,
+                web_name="Isak",
+                first_name="",
+                second_name="",
+                team_id=liverpool.id,
+                position=Position.FWD,
+                removed=False,
+                updated_at=FETCHED,
+            )
+        )
+    mine = select(GameweekPick).where(GameweekPick.manager_id == ME, GameweekPick.gameweek == G)
+    picks = session.exec(mine).all()
+    fielded = [
+        GameweekPick(
+            manager_id=ME,
+            gameweek=G,
+            element_id=ISAK if pick.element_id == ALYSSON else pick.element_id,
+            position=pick.position,
+            multiplier=2 if pick.element_id == int(RAYA) else min(pick.multiplier, 1),
+            is_captain=pick.element_id == int(RAYA),
+            is_vice_captain=pick.is_vice_captain,
+        )
+        for pick in picks
+    ]
+    for pick in picks:
+        pick.gameweek = S
+    session.flush()
+    session.add_all([*fielded, chip_play(ChipName.freehit, G), transfer(int(HAALAND), G, 150)])
+    session.commit()
+
+
+AFTER_FREE_HIT = {
+    **EXPECTED,
+    "squad_from_gameweek": S,
+    "chips_available": ["wildcard", "bboost", "3xc"],
+}
+
+
+async def test_after_a_free_hit_the_facts_are_about_the_squad_given_back(
+    session: Session, reader: AsyncSession
+) -> None:
+    """The players, captain, bank, value and purchases are those of GW11; the rank is GW12's."""
+    store(session, worked_rows())
+    play_free_hit(session)
+    facts = await build(reader)
+    assert dump(facts) == AFTER_FREE_HIT
+    assert (facts.overall_rank, facts.source.picks_fetched_at) == (100000, PICKS_FETCHED)
+
+
+async def test_an_old_free_hit_changes_only_the_chips(
+    session: Session, reader: AsyncSession
+) -> None:
+    rows = worked_rows()
+    rows.chip_plays.append(chip_play(ChipName.freehit, 5))
+    store(session, rows)
+    assert dump(await build(reader)) == {**AFTER_FREE_HIT, "squad_from_gameweek": G}
+
+
+async def test_the_squad_given_back_must_be_stored(session: Session, reader: AsyncSession) -> None:
+    store(session, worked_rows())
+    play_free_hit(session)
+    session.execute(delete(GameweekPick).where(col(GameweekPick.gameweek) == S))
+    session.commit()
+    with pytest.raises(NoSquadYet, match="no picks for manager 1 in gameweek 11"):
+        await build(reader)
+
+
+@pytest.mark.parametrize("gameweek", [S, G])
+async def test_the_numbers_of_both_gameweeks_must_be_stored(
+    session: Session, reader: AsyncSession, gameweek: int
+) -> None:
+    store(session, worked_rows())
+    play_free_hit(session)
+    session.execute(delete(ManagerGameweek).where(col(ManagerGameweek.gameweek) == gameweek))
+    session.commit()
+    with pytest.raises(IncompleteData, match=f"manager 1 in gameweek {gameweek}"):
+        await build(reader)
+
+
+async def test_a_free_hit_in_the_first_gameweek_leaves_no_squad(
+    session: Session, reader: AsyncSession
+) -> None:
+    """Constructed: FPL does not allow it."""
+    rows = worked_rows()
+    rows.manager.started_event = G
+    store(session, rows)
+    play_free_hit(session)
+    with pytest.raises(NoSquadYet):
+        await build(reader)
 
 
 # --- Failure paths ---
@@ -840,11 +957,11 @@ def test_the_later_of_two_buys_in_one_gameweek_wins(newest_first: bool) -> None:
     assert (holding.purchase_gameweek, holding.purchase_cost, holding.sell_cost) == (9, 58, 60)
 
 
-def test_free_hit_transfers_count_only_in_the_free_hit_gameweek() -> None:
-    """Constructed rows."""
+def test_free_hit_transfers_never_count() -> None:
+    """Constructed rows. For GW6 the squad is that of GW4, which FPL has given back."""
     transfers = [(3, 50), (5, 54)]
     assert raya_holding(9, transfers, free_hit=5)[:3] == (PurchaseSource.transfer, 3, 50)
-    assert raya_holding(6, transfers, free_hit=5)[:3] == (PurchaseSource.transfer, 5, 54)
+    assert raya_holding(6, transfers, free_hit=5)[:3] == (PurchaseSource.transfer, 3, 50)
 
 
 def test_a_transfer_for_the_report_gameweek_is_ignored() -> None:
@@ -875,7 +992,7 @@ def test_hash_vectors() -> None:
     changed["flags"] = EXAMPLE["flags"]
     assert (
         facts_hash(SquadFacts.model_validate({**changed, "source": source_json()}))
-        == "2c50d13f905f8c2be7a3665e4c9d328fa29139557aeb672a91be4d7887ca7d8c"
+        == "ed6987fa20c9c15200fdb5071e37460965908855c94b135ec22fe727b63c3035"
     )
     assert facts_hash(derive(news)) != EXPECTED_HASH
 
@@ -883,7 +1000,7 @@ def test_hash_vectors() -> None:
     bought.transfers.append(transfer(411, 9, 150))
     assert (
         facts_hash(derive(bought))
-        == "72bb947a3eb63babf1cfe30b99a1fc9ce8d9e36aa22538b4955dfd2474fdc872"
+        == "6899f0a1f1e3f397a6857d39104285793ad54f138caf47eaa777a7c5de6de456"
     )
 
 

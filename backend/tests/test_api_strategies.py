@@ -624,7 +624,13 @@ def test_the_payload_holds_one_strategy_and_the_players_in_its_facts(
 ) -> None:
     strategy_id, facts, verdict = worked
     payload = strategy_payload(result(*worked), squad_facts())
-    assert payload.keys() == {"gameweek", "squad_as_of_gameweek", "squad", "strategies"}
+    assert payload.keys() == {
+        "gameweek",
+        "squad_as_of_gameweek",
+        "squad_from_gameweek",
+        "squad",
+        "strategies",
+    }
     assert payload["strategies"].keys() == {strategy_id}
     in_facts = {int(id_) for id_ in re.findall(r'"element_id": (\d+)', json.dumps(facts))}
     squad = {int(id_) for id_ in squad_facts().players}

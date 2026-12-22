@@ -91,6 +91,7 @@ def add_managers(session: Session, managers: Mapping[int, tuple[str, str]], me: 
             entry_name=entry_name,
             player_name=player_name,
             is_me=manager == me,
+            started_event=1,
             updated_at=RUN_FINISHED,
         )
         for manager, (entry_name, player_name) in managers.items()

@@ -297,6 +297,141 @@ async def test_substitutions_that_do_not_match_the_picks_store_nothing(
     assert await counts(db) == NOTHING
 
 
+# --- After a Free Hit ---
+
+# Constructed, not this entry's data: its Triple Captain of GW16 is a Free Hit here. The squad of
+# GW15 is the recorded one with two automatic substitutions.
+FREE_HIT_HISTORY: dict[str, Any] = {
+    **HISTORY,
+    "chips": [
+        {**chip, "name": "freehit"} if chip["event"] == G else chip for chip in HISTORY["chips"]
+    ],
+}
+FREE_HIT_PICKS = {**PICKS, "active_chip": "freehit"}
+BEFORE = f"entry/1/event/{G - 1}/picks/"
+UNREADABLE = "the squad before the Free Hit of gameweek 16, gameweek 15, could not be read: "
+
+
+def after_free_hit(*earlier: httpx.Response, entry: dict[str, Any] = ENTRY) -> list[Any]:
+    """What FPL answers to a first run, and then for the earlier squad."""
+    first = [ok(entry), ok(FREE_HIT_HISTORY), ok(FREE_HIT_PICKS), ok(TRANSFERS)]
+    return [*first, *earlier]
+
+
+async def picks_of(db: AsyncSession, gameweek: int) -> dict[int, tuple[int, int]]:
+    return {
+        pick.element_id: (pick.position, pick.multiplier)
+        for pick in await stored(db, GameweekPick)
+        if pick.gameweek == gameweek
+    }
+
+
+async def test_after_a_free_hit_the_squad_before_it_is_stored_too(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    fpl.queue = after_free_hit(ok(SUBSTITUTED))
+    run = await refresh()
+    assert (run.status, run.request_count, run.gameweek) == (RunStatus.complete, 5, G)
+    assert fpl.paths == [*FIRST_RUN, BEFORE]
+    assert await counts(db) == {**COUNTS, "GameweekPick": 30}
+
+    # As it was at the deadline: 346 came in for 112, and 334 for 356.
+    before = await picks_of(db, G - 1)
+    assert before.keys() == {pick["element"] for pick in SUBSTITUTED["picks"]}
+    assert (before[112], before[346]) == ((5, 1), (13, 0))
+    assert (await picks_of(db, G)).keys() == {pick["element"] for pick in PICKS["picks"]}
+
+    # The numbers of that gameweek stay those of the history.
+    numbers = await db.get_one(ManagerGameweek, (ME, G - 1))
+    sent = next(row for row in HISTORY["current"] if row["event"] == G - 1)
+    assert SUBSTITUTED["entry_history"]["total_points"] != sent["total_points"]
+    assert (numbers.total_points, numbers.bank) == (sent["total_points"], sent["bank"])
+
+    facts = await build_squad_facts(db, ME, G + 1, tough_run_fdr=Decimal("3.5"))
+    assert facts.players.keys() == {str(element) for element in before}
+    assert (facts.squad_as_of_gameweek, facts.squad_from_gameweek) == (G, G - 1)
+
+    fpl.requests.clear()
+    fpl.queue = [ok(ENTRY), ok(FREE_HIT_HISTORY)]
+    assert (await refresh()).request_count == 2
+    assert fpl.paths == RE_RUN
+
+
+async def test_a_squad_that_was_stored_at_the_time_is_not_fetched_again(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    assert (await refresh(earlier=timedelta(days=7))).gameweek == G - 1
+    before = await picks_of(db, G - 1)
+    fpl.requests.clear()
+    fpl.queue = after_free_hit()
+    assert (await refresh()).request_count == 4
+    assert fpl.paths == FIRST_RUN
+    assert await picks_of(db, G - 1) == before
+
+
+@pytest.mark.parametrize("left", [0, 14])
+async def test_a_complete_run_without_the_earlier_squad_is_made_good(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl, left: int
+) -> None:
+    """A database written before the earlier squad was asked for."""
+    fpl.queue = after_free_hit(ok(SUBSTITUTED))
+    await refresh()
+    whole = await picks_of(db, G - 1)
+    gone = list(whole)[left:]
+    await db.exec(
+        delete(GameweekPick).where(
+            col(GameweekPick.gameweek) == G - 1, col(GameweekPick.element_id).in_(gone)
+        )
+    )
+    await db.commit()
+    fpl.requests.clear()
+    fpl.queue = after_free_hit(ok(SUBSTITUTED))
+    assert (await refresh()).status == RunStatus.complete
+    assert fpl.paths == [*FIRST_RUN, BEFORE]
+    assert await picks_of(db, G - 1) == whole
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        (httpx.Response(404), "FPL has no picks for it"),
+        (
+            ok({**SUBSTITUTED, "automatic_subs": [{**FIRST_SUB, "element_in": 40}]}),
+            "automatic substitutions do not match the picks",
+        ),
+    ],
+    ids=["404", "not restorable"],
+)
+async def test_an_earlier_squad_that_cannot_be_read_fails_the_run(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl, answer: httpx.Response, reason: str
+) -> None:
+    fpl.queue = after_free_hit(answer)
+    run = await refresh()
+    assert (run.status, run.error) == (RunStatus.failed, UNREADABLE + reason)
+    assert await counts(db) == NOTHING
+
+
+async def test_two_free_hits_in_a_row_go_back_two_gameweeks(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    earlier = {"name": "freehit", "event": G - 1, "time": "2026-12-11T12:00:00Z"}
+    history = {**FREE_HIT_HISTORY, "chips": [*FREE_HIT_HISTORY["chips"], earlier]}
+    fpl.queue = after_free_hit(ok(SUBSTITUTED))
+    fpl.queue[1] = ok(history)
+    assert (await refresh()).status == RunStatus.complete
+    assert fpl.paths == [*FIRST_RUN, f"entry/1/event/{G - 2}/picks/"]
+    assert len(await picks_of(db, G - 2)) == 15
+
+
+async def test_a_free_hit_in_the_first_gameweek_has_no_squad_before_it(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    """FPL does not allow it, so there is nothing to ask for."""
+    fpl.queue = after_free_hit(entry={**ENTRY, "started_event": G})
+    assert (await refresh()).status == RunStatus.complete
+    assert fpl.paths == FIRST_RUN
+
+
 # --- Running it again ---
 
 

@@ -20,7 +20,7 @@ from league_example import (
 from sqlalchemy import delete
 from sqlmodel import Session, col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
-from test_report_facts import ME, store, worked_rows
+from test_report_facts import ME, S, play_free_hit, store, worked_rows
 from test_strategies import (
     ALYSSON,
     FETCHED,
@@ -232,7 +232,8 @@ async def test_the_context_holds_the_whole_season_and_every_player(
     stored: None, session: Session, db: AsyncSession
 ) -> None:
     ctx = await build_context(db, ME, GW, thresholds())
-    assert (ctx.gameweek, ctx.squad_as_of_gameweek, ctx.league, ctx.leagues) == (GW, G, None, [])
+    assert (ctx.gameweek, ctx.squad_as_of_gameweek, ctx.squad_from_gameweek) == (GW, G, G)
+    assert (ctx.league, ctx.leagues) == (None, [])
     assert (len(ctx.players), len(ctx.teams)) == (675, 20)
     assert (len(ctx.fixtures), len(ctx.chip_windows)) == (380, 8)
     assert ctx.squad.players == squad().players
@@ -393,3 +394,42 @@ async def test_a_league_of_one_has_nobody_to_compare_with(
     assert row.verdict["summary"] == (
         "You lead league 9001 with 26 gameweeks left: cover rival threats."
     )
+
+
+# --- After a Free Hit ---
+
+
+async def test_after_a_free_hit_the_strategies_read_the_squad_given_back(
+    rivals: None, session: Session, db: AsyncSession
+) -> None:
+    """Constructed: my Free Hit squad of GW12 has Isak for Alysson, as the rival's squad has."""
+    add_league(session, 9001, {RIVAL: 760, ME: 720})
+    play_free_hit(session)
+    results = await refresh(db)
+    assert {
+        (row.facts["squad_as_of_gameweek"], row.facts["squad_from_gameweek"]) for row in results
+    } == {(G, S)}
+
+    captaincy, tactics = results[3], results[-1]
+    assert captaincy.verdict["summary"].startswith("Your GW11 captain Haaland ranks 8 of 11")
+    assert captaincy.verdict["fact_refs"][0] == "/squad_from_gameweek"
+    assert tactics.facts["gameweeks_remaining"] == 26
+    # The rival's squad is that of GW12, and so are the standings; my side is the squad of GW11.
+    assert tactics.facts["differentials_vs_leader"] == [
+        {"element_id": ALYSSON, "web_name": "Alysson", "my_multiplier": 1, "rival_multiplier": 0},
+        {"element_id": ISAK, "web_name": "Isak", "my_multiplier": 0, "rival_multiplier": 1},
+    ]
+    [threat] = tactics.facts["rank_threats"]
+    assert (threat["element_id"], threat["net_exposure_pp"]) == (ISAK, "-50.00")
+
+
+async def test_a_league_without_a_free_hit_reads_one_gameweek(
+    rivals: None, session: Session, db: AsyncSession
+) -> None:
+    """My picks of an earlier gameweek are not mixed in."""
+    add_league(session, 9001, {RIVAL: 760, ME: 720})
+    before = {row.id for row in await refresh(db)}
+    mine = sorted(worked_rows().picks, key=lambda pick: pick.position)
+    earlier = [[pick.element_id, pick.multiplier] for pick in mine]
+    add_picks(session, {str(ME): earlier}, gameweek=S)
+    assert {row.id for row in await refresh(db, hours=1)} == before

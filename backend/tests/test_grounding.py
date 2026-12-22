@@ -178,15 +178,17 @@ def captaincy_payload() -> Json:
     facts = "/strategies/captaincy/facts"
     captain = {"element_id": 411, "web_name": "Haaland", "rank": 8, "ep_next": "3.8"}
     option = {"rank": 1, "element_id": 52, "web_name": "Alysson", "squad_slot": 7}
-    refs = ("squad_as_of_gameweek", "options_count", *(f"captain/{key}" for key in captain))
+    refs = ("squad_from_gameweek", "options_count", *(f"captain/{key}" for key in captain))
     return {
         "gameweek": 13,
         "squad_as_of_gameweek": 12,
+        "squad_from_gameweek": 12,
         "squad": {"players": {}},
         "strategies": {
             "captaincy": {
                 "facts": {
                     "squad_as_of_gameweek": 12,
+                    "squad_from_gameweek": 12,
                     "options_count": 11,
                     "options": [option],
                     "captain": captain,
@@ -235,9 +237,10 @@ def test_worked_payload_is_the_report_example_with_its_exclusions() -> None:
         flag["fact_refs"] = [f"/squad{ref}" for ref in flag["fact_refs"]]
     assert PAYLOAD["squad"] == facts
     assert (PAYLOAD["gameweek"], PAYLOAD["squad_as_of_gameweek"]) == (13, 12)
+    assert PAYLOAD["squad_from_gameweek"] == 12
 
 
-@pytest.mark.parametrize(("payload", "size"), [(PAYLOAD, 17_129), (STRATEGY_PAYLOAD, 10_271)])
+@pytest.mark.parametrize(("payload", "size"), [(PAYLOAD, 17_154), (STRATEGY_PAYLOAD, 10_321)])
 def test_payload_has_the_size_the_design_states(payload: Json, size: int) -> None:
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     assert len(text) == size
@@ -848,6 +851,31 @@ def test_r7_cited_gameweek_passes() -> None:
     assert check(squad_as_of) == []
     assert check(specific("Haaland plays in GW14.", f"{HAALAND}/fixtures/1/gameweek")) == []
     assert check(specific("Haaland plays in GW14.", f"{HAALAND}/fixture_counts/14")) == []
+
+
+AFTER_FREE_HIT = edited(PAYLOAD, "/squad_from_gameweek", 11)
+AS_OF, FROM = "/squad_as_of_gameweek", "/squad_from_gameweek"
+GIVEN_BACK = "You played Free Hit in GW12 and FPL has given the earlier squad back, from GW11."
+
+
+def test_r7_the_gameweek_of_the_squad_given_back() -> None:
+    """Constructed: the worked payload as if Free Hit had been played in GW12."""
+    squad_from = "Your squad is the one from GW11."
+    assert check(specific(squad_from, FROM), AFTER_FREE_HIT) == []
+    assert check(specific(squad_from, AS_OF), AFTER_FREE_HIT) == [("R7", "gw11")]
+    assert check(specific("Haaland is captain in GW11.", CAPTAIN), AFTER_FREE_HIT) == [
+        ("R7", "gw11")
+    ]
+
+
+def test_r9_a_free_hit_is_backed_by_the_two_gameweeks_that_differ() -> None:
+    assert check(specific(GIVEN_BACK, AS_OF, FROM), AFTER_FREE_HIT) == []
+    played = specific("You played Free Hit in GW12.", AS_OF)
+    assert check(played, AFTER_FREE_HIT) == [("R9", "free hit")]
+    same = specific("You played Free Hit in GW12.", AS_OF, FROM)
+    assert check(same) == [("R9", "free hit")]
+    other = specific("You played Wildcard in GW12.", AS_OF, FROM)
+    assert check(other, AFTER_FREE_HIT) == [("R9", "wildcard")]
 
 
 # --------------------------------------------------------------------------- R8

@@ -202,7 +202,16 @@ def test_input_hash_covers_the_payload_the_prompt_version_and_the_model(
 
 
 def test_system_prompt_is_the_designs() -> None:
-    assert (len(prompts.SYSTEM_PROMPT), len(prompts.SYSTEM_PROMPT.split())) == (5_767, 949)
+    assert (len(prompts.SYSTEM_PROMPT), len(prompts.SYSTEM_PROMPT.split())) == (6_055, 992)
+
+
+def test_the_prompt_says_which_squad_it_is() -> None:
+    assert prompts.PROMPT_VERSION == "3"
+    assert (
+        "The 15 players are the lineup set at the squad_from_gameweek deadline. When that differs "
+        "from squad_as_of_gameweek, the manager played Free Hit in squad_as_of_gameweek and FPL "
+        "has given the earlier squad back; you may say so in those words only"
+    ) in prompts.SYSTEM_PROMPT
 
 
 # --- What is sent ---
