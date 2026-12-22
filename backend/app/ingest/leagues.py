@@ -189,9 +189,9 @@ async def ingest_league(
             try:
                 picks = await client.get_entry_picks(rival, gw)
                 failures_in_a_row = 0
-                # The cached gameweek may be 12 h old: substitutions prove that it has finished.
+                # FPL can make its substitutions before it calls the gameweek finished.
                 if picks.automatic_subs and not force:
-                    raise RunFailed(f"gameweek_finished: {_finished(gw)}")
+                    raise RunFailed("substituted: these are no longer the picks of the deadline")
                 await _store_rival(session, rival, gw, picks)
                 await session.commit()
             except FplNotFound:  # that is an answer, not an outage

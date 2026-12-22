@@ -310,10 +310,14 @@ async def test_picks_stored_before_the_gameweek_finished_still_count(
     assert run.failed_entry_ids == [row["entry"] for row in SMALL[4:]]
 
 
-async def test_a_gameweek_that_finished_after_the_bootstrap_was_cached(
-    db: AsyncSession, ingest: Ingest, client: FplClient, fpl: FakeFpl
+async def test_a_substituted_squad_is_refused_before_the_gameweek_is_called_finished(
+    db: AsyncSession,
+    ingest: Ingest,
+    client: FplClient,
+    fpl: FakeFpl,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The cache says it is still going, but a squad with substitutions shows that it is not."""
+    """Seen live on 2026-12-22: substitutions made while `finished` was still false."""
     bootstrap = json.loads(recorded("bootstrap-static.json"))
     for gameweek in bootstrap["events"]:
         gameweek["finished"] = False
@@ -326,6 +330,7 @@ async def test_a_gameweek_that_finished_after_the_bootstrap_was_cached(
     assert run.status == RunStatus.partial
     assert run.failed_entry_ids == [row["entry"] for row in substituted]
     assert await owners(db) == {ME, *(row["entry"] for row in untouched)}
+    assert caplog.text.count("substituted: ") == 2
 
 
 # --- Failures ---
