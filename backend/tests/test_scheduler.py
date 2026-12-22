@@ -607,6 +607,7 @@ async def test_facts_that_cannot_be_built_say_what_is_missing(
     redis: Redis,
     fpl: World,
     api: httpx.AsyncClient,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     fpl.answers["fixtures/"] = ok([row for row in SCHEDULE if row["event"] != G + 1])
     await play(scheduler)
@@ -624,6 +625,7 @@ async def test_facts_that_cannot_be_built_say_what_is_missing(
     fpl.answers.clear()
     assert await play(scheduler, 10) == []
     assert await stored(db, Report) == []
+    assert caplog.text.count(missing) == 1
     await later(clock, redis)
     assert await play(scheduler) == REFERENCE
     assert len(await stored(db, Report)) == 1
