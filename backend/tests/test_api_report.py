@@ -4,6 +4,7 @@ The squad and its manager-level numbers are constructed (see `test_report_facts`
 sentences in `fixtures/api/report.json` were written for the design; no model produced them.
 """
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import replace
@@ -13,12 +14,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from app.narrative.prompts import narrative_input_hash, serialise
+from app.narrative.report_summary import report_payload
 from conftest import running
+from fake_claude import MODEL, FakeClaude, message
 from league_example import NoFplCalls, assert_envelope, assert_error, get, p95_ms
 from pydantic import BaseModel
 from sqlalchemy import delete
 from sqlmodel import Session, col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
+from test_grounding import good_report
 from test_report_facts import (
     EXPECTED_HASH,
     GW,
@@ -44,7 +49,7 @@ from app.models import (
     RunKind,
     RunStatus,
 )
-from app.report.facts import IncompleteData
+from app.report.facts import IncompleteData, SquadFacts
 from app.snapshots import refresh_report
 
 REPORT = "/report"
@@ -241,15 +246,113 @@ async def test_narrative_false_reads_the_row_and_changes_nothing(
     assert stored_reports(session)[0].summary_status == NarrativeStatus.unavailable_no_key
 
 
-async def test_before_t026_a_configured_key_leaves_the_narrative_not_requested(
-    environment: pytest.MonkeyPatch, report: Report, session: Session
-) -> None:
+# --- The narrative block, with a model ---
+
+
+@pytest.fixture
+def claude(environment: pytest.MonkeyPatch) -> FakeClaude:
+    """A configured key and a model that no test may call without scripting its reply."""
     environment.setenv("ANTHROPIC_API_KEY", "configured-for-this-test")
+    fake = FakeClaude()
+    fake.install(environment)
+    return fake
+
+
+async def test_the_first_request_starts_a_summary_and_a_later_one_serves_it(
+    claude: FakeClaude, report: Report
+) -> None:
+    claude.replies = [message(good_report())]
+    app = create_app()
+    async with running(app) as client:
+        first = await client.get(f"/api/v1{REPORT}")
+        assert first.json()["narrative"] == NO_TEXT | {
+            "state": "generating",
+            "reason": None,
+            "poll_after_seconds": 5,
+        }
+        assert first.headers["Retry-After"] == "5"
+        assert first.json()["status"] == "complete"
+        await asyncio.gather(*app.state.narrator.tasks)
+        second = await client.get(f"/api/v1{REPORT}")
+    body = second.json()
+    assert body["narrative"]["state"] == "ok"
+    assert "Retry-After" not in second.headers
+    assert body["facts_hash"] == first.json()["facts_hash"]
+    assert body["facts"] == first.json()["facts"]
+    for ref in absolute_refs(body):
+        resolve(ref, body)
+
+
+def store_outcome(session: Session, status: NarrativeStatus, **columns: Any) -> Report:
+    """Leave the newest row as a generation for its facts would have."""
+    row = stored_reports(session)[-1]
+    payload = report_payload(SquadFacts.model_validate(row.facts))
+    row.narrative_input_hash = narrative_input_hash(serialise(payload), MODEL)
+    row.summary_status = status
+    row.narrative_generated_at = datetime.now(UTC)
+    for name, value in columns.items():
+        setattr(row, name, value)
+    session.commit()
+    return row
+
+
+@pytest.mark.parametrize(
+    ("status", "block"),
+    [
+        ("generating", {"state": "generating", "reason": None, "poll_after_seconds": 5}),
+        ("unavailable_api_error", {"reason": "api_error"}),
+        ("unavailable_refused", {"reason": "refused"}),
+        ("rejected_grounding", {"reason": "rejected_grounding"}),
+    ],
+)
+async def test_a_stored_outcome_is_served_without_a_call(
+    claude: FakeClaude, report: Report, session: Session, status: str, block: dict[str, Any]
+) -> None:
+    store_outcome(session, NarrativeStatus(status))
     response = await get(REPORT)
-    assert response.json()["narrative"] == NO_TEXT | {"reason": "not_requested"}
+    assert response.json()["narrative"] == NO_TEXT | block
     assert response.json()["status"] == "complete"
-    assert "Retry-After" not in response.headers
-    assert stored_reports(session)[0].summary_status == NarrativeStatus.not_requested
+    assert response.headers.get("Retry-After") == ("5" if status == "generating" else None)
+    assert claude.requests == []
+
+
+async def test_the_spend_ceiling_is_served_without_a_call(
+    claude: FakeClaude, report: Report, session: Session
+) -> None:
+    store_outcome(session, NarrativeStatus.not_requested, cost_usd=Decimal("5.0000"))
+    assert (await get(REPORT)).json()["narrative"] == NO_TEXT | {"reason": "ceiling_reached"}
+    assert claude.requests == []
+
+
+async def test_a_stored_and_a_carried_summary_say_when_they_were_written(
+    claude: FakeClaude, report: Report, session: Session, writer: AsyncSession, now: datetime
+) -> None:
+    written = {"summary": good_report(), "model": MODEL, "narrative_generated_at": now - HOUR}
+    source = store_outcome(session, NarrativeStatus.ok, **written)
+    stored = {
+        "state": "ok",
+        "reason": None,
+        "generated_at": iso(now - HOUR),
+        "model": MODEL,
+        "sentences": good_report()["sentences"],
+    }
+    assert (await get(REPORT)).json()["narrative"] == NO_TEXT | stored
+
+    raya = session.get_one(PlayerGameweekSnapshot, (1, GW))
+    raya.form = Decimal("9.9")  # in no sentence
+    session.commit()
+    writer.expire_all()
+    await refresh(writer, now)
+    narrative = (await get(REPORT)).json()["narrative"]
+    carried_at = datetime.fromisoformat(narrative["generated_at"])
+    assert carried_at >= now
+    assert narrative == NO_TEXT | stored | {
+        "state": "carried",
+        "generated_at": iso(carried_at),
+        "carried_from_generated_at": iso(now - HOUR),
+    }
+    assert stored_reports(session)[-1].summary_carried_from == source.id
+    assert claude.requests == []
 
 
 # --- Stale ---
