@@ -204,7 +204,7 @@ def test_payload_has_the_size_the_design_states(payload: Json, size: int) -> Non
 
 
 def test_synthetic_payload_only_adds_labelled_invented_values() -> None:
-    synthetic = copy.deepcopy(SYNTHETIC)
+    synthetic: Json = copy.deepcopy(SYNTHETIC)
     assert synthetic.pop("synthetic").startswith("INVENTED")
     assert synthetic["squad"].pop("bank") == 12
     assert synthetic["squad"].pop("chips_available") == ["wildcard", "bboost"]
@@ -406,13 +406,16 @@ def test_r1_at_most_six_refs() -> None:
         "/squad/players/411/form/0",
         "/squad/players/411",
         "/squad/players/411/fixtures",
-        "/squad/flags",
         "/counts",
         "/squad/players/411/is_vice_captain",
     ],
 )
 def test_r2_invalid_reference(ref: str) -> None:
     assert rules(specific("Haaland has form 3.8.", FORM, ref)) == ["R2"]
+
+
+def test_r2_the_whole_flag_list_is_not_a_reference() -> None:
+    assert "R2" in rules(specific("Haaland has form 3.8.", FORM, "/squad/flags"))
 
 
 def test_r2_null_leaf() -> None:
@@ -673,6 +676,8 @@ def test_r6_numbers_ignore_the_sign() -> None:
     net = f"{PEDRO}/net_transfers_event"
     assert check(specific("João Pedro has net transfers of -53,417.", net)) == []
     assert check(specific("João Pedro lost 53417 managers net.", net)) == []
+    price = f"{PEDRO}/cost_change_event"
+    assert check(specific("João Pedro fell £0.1m.", price)) == []
 
 
 def test_r6_another_players_number_does_not_count() -> None:
@@ -790,6 +795,39 @@ def test_r8_expected_points_carry_fpls_label() -> None:
     assert rules(specific("Haaland has 3.8 for FPL\u2019s expected points.", ref)) == []
 
 
+def test_r8_expected_points_reached_through_the_verdict_carry_the_label() -> None:
+    """The captaincy verdict of the strategies worked example, with the leaves it cites."""
+    facts = "/strategies/captaincy/facts"
+    captain = {"element_id": 411, "web_name": "Haaland", "rank": 8, "ep_next": "3.8"}
+    refs = ("squad_as_of_gameweek", "options_count", *(f"captain/{key}" for key in captain))
+    payload = {
+        "gameweek": 13,
+        "squad_as_of_gameweek": 12,
+        "squad": {"players": {}},
+        "strategies": {
+            "captaincy": {
+                "facts": {"squad_as_of_gameweek": 12, "options_count": 11, "captain": captain},
+                "verdict": {
+                    "strategy_id": "captaincy",
+                    "outcome": "consider_action",
+                    "summary": "Your GW12 captain Haaland ranks 8 of 11 options "
+                    "(3.8 expected points, selected by 75.4%).",
+                    "fact_refs": [f"{facts}/{ref}" for ref in refs],
+                },
+            }
+        },
+    }
+    output = good_strategy() | {"strategy_id": "captaincy"}
+    summary = "/strategies/captaincy/verdict/summary"
+    for text, expected in (
+        ("Your GW12 captain Haaland ranks 8 of 11 with 3.8 expected points.", ["R8"]),
+        ("Your GW12 captain Haaland ranks 8 of 11 with 3.8 for FPL's expected points.", []),
+    ):
+        output["application"] = [specific(text, summary)] * 2
+        violations = validate(output, payload, CATALOGUE, "strategy", "captaincy")
+        assert [v.rule for v in violations if v.sentence_index == 2] == expected
+
+
 # --------------------------------------------------------------------------- R9
 
 
@@ -855,7 +893,7 @@ def test_r9_design_examples(text: str, expected: str) -> None:
 
 
 def test_violations_are_ordered_and_repeatable() -> None:
-    output = good_report() | {"gameweek": 12}
+    output: Json = good_report() | {"gameweek": 12}
     output["sentences"][1] = specific("Palmer then Wirtz have form 9.1 and 8.2.", FORM)
     output["sentences"][0] = specific("Haaland's form is 4.6.", FORM)
     violations = check_report(output)

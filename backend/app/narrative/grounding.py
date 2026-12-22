@@ -1,0 +1,942 @@
+"""The grounding validator: may this Claude output be shown next to these facts?
+
+`validate` is pure: no model call, network, database or clock. It returns every way the output
+breaks rules R1 to R9; an empty list means the output may be shown. Each sentence is checked only
+against its pool: the facts it cites, less those of players it does not name.
+"""
+
+import re
+import unicodedata
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from functools import cached_property
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+type OutputKind = Literal["report", "strategy"]
+
+# Everyday team names the catalogue does not hold, by short name. Reviewed every season.
+TEAM_ALIASES: Mapping[str, str] = {
+    "Villa": "AVL",
+    "Palace": "CRY",
+    "Leeds United": "LEE",
+    "Manchester City": "MCI",
+    "Manchester United": "MUN",
+    "Man United": "MUN",
+    "Newcastle United": "NEW",
+    "Nottingham Forest": "NFO",
+    "Tottenham": "TOT",
+    "Tottenham Hotspur": "TOT",
+    "Brighton and Hove Albion": "BHA",
+    "Coventry": "COV",
+    "Ipswich": "IPS",
+}
+
+MAX_CHARACTERS = 400
+MAX_WORDS = 40
+MAX_REFS = 6
+MIN_NAME_LETTERS = 4
+LAST_STARTING_SLOT = 11
+
+
+@dataclass(frozen=True)
+class GroundingViolation:
+    """One broken rule. `sentence_index` is None when the whole output is at fault."""
+
+    rule: str
+    sentence_index: int | None
+    detail: str
+
+
+# ------------------------------------------------------------------- the output's shape
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+
+class Sentence(_Strict):
+    text: str
+    kind: Literal["specific", "general"]
+    fact_refs: list[str]
+
+
+class ReportSummary(_Strict):
+    gameweek: int
+    sentences: list[Sentence]
+
+
+class StrategyExplanation(_Strict):
+    strategy_id: Literal[
+        "template", "differentials", "fixture_swings", "captaincy", "chips", "minileague"
+    ]
+    explanation: list[Sentence]
+    application: list[Sentence]
+
+
+# ------------------------------------------------------------------- text and names
+
+_PUNCTUATION = str.maketrans(
+    dict.fromkeys("\u2018\u2019\u02bc`", "'")
+    | dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-")
+)
+
+
+def _normalise(text: str) -> str:
+    """Accents, apostrophes, dashes and spacing made uniform; case kept.
+
+    Characters whose case-folded form is longer ("ß") are folded here, so that folding the
+    result never moves an offset.
+    """
+    decomposed = unicodedata.normalize("NFKD", text.translate(_PUNCTUATION))
+    bare = "".join(c for c in decomposed if not unicodedata.combining(c))
+    uniform = " ".join(bare.translate(_PUNCTUATION).split())
+    return "".join(c if len(c.casefold()) == 1 else c.casefold() for c in uniform)
+
+
+def _fold(text: str) -> str:
+    return _normalise(text).casefold()
+
+
+@dataclass(frozen=True)
+class CataloguePlayer:
+    id: int
+    web_name: str
+    first_name: str
+    second_name: str
+    team_id: int
+
+
+@dataclass(frozen=True)
+class CatalogueTeam:
+    id: int
+    name: str
+    short_name: str
+
+
+type _Names = tuple[tuple[str, frozenset[int]], ...]
+
+
+def _longest_first(pairs: Iterable[tuple[str, int]]) -> _Names:
+    names: dict[str, set[int]] = {}
+    for name, bearer in pairs:
+        if name:
+            names.setdefault(name, set()).add(bearer)
+    ordered = sorted(names, key=lambda name: (-len(name), name))
+    return tuple((name, frozenset(names[name])) for name in ordered)
+
+
+def _letters(text: str) -> int:
+    return sum(c.isalpha() for c in text)
+
+
+@dataclass(frozen=True)
+class Catalogue:
+    """Every FPL player and team, so that a name from outside the squad is recognised."""
+
+    players: tuple[CataloguePlayer, ...]
+    teams: tuple[CatalogueTeam, ...]
+
+    @cached_property
+    def player_names(self) -> _Names:
+        first_names = [_fold(player.first_name) for player in self.players]
+        pairs: list[tuple[str, int]] = []
+        for player, first in zip(self.players, first_names, strict=True):
+            full = f"{player.first_name} {player.second_name}"
+            pairs += [(_fold(name), player.id) for name in (player.web_name, player.second_name)]
+            pairs.append((_fold(full), player.id))
+            if _letters(first) >= MIN_NAME_LETTERS and first_names.count(first) == 1:
+                pairs.append((first, player.id))
+        return _longest_first(pairs)
+
+    @cached_property
+    def team_names(self) -> _Names:
+        pairs: list[tuple[str, int]] = []
+        for team in self.teams:
+            name = _fold(team.name)
+            words = [word for word in name.split() if _letters(word) >= MIN_NAME_LETTERS]
+            aliases = [_fold(a) for a, short in TEAM_ALIASES.items() if short == team.short_name]
+            pairs += [(candidate, team.id) for candidate in (name, *words, *aliases)]
+        return _longest_first(pairs)
+
+    @cached_property
+    def team_short_names(self) -> _Names:
+        return _longest_first((_normalise(team.short_name), team.id) for team in self.teams)
+
+    @cached_property
+    def web_name_of(self) -> Mapping[int, str]:
+        return {player.id: player.web_name for player in self.players}
+
+    @cached_property
+    def team_of(self) -> Mapping[int, int]:
+        return {player.id: player.team_id for player in self.players}
+
+
+@dataclass(frozen=True)
+class _Mention:
+    """A stretch of a sentence that names a player or a team, and who it may be."""
+
+    offset: int
+    token: str
+    ids: frozenset[int]
+
+
+def _mask(text: str, start: int, end: int) -> str:
+    return text[:start] + "\0" * (end - start) + text[end:]
+
+
+def _mentions(text: str, names: _Names) -> tuple[list[_Mention], str]:
+    """Whole-word occurrences, longest name first, and the text with them masked out."""
+    found: list[_Mention] = []
+    for name, ids in names:
+        if name not in text:
+            continue
+        for match in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text):
+            found.append(_Mention(match.start(), name, ids))
+            text = _mask(text, *match.span())
+    return sorted(found, key=lambda mention: mention.offset), text
+
+
+def _team_mentions(text: str, catalogue: Catalogue) -> list[_Mention]:
+    """Team names in any case, and short names in capitals only ("NEW", not "new")."""
+    names, masked = _mentions(text.casefold(), catalogue.team_names)
+    capitals = "".join(m if m == "\0" else c for c, m in zip(text, masked, strict=True))
+    short_names, _ = _mentions(capitals, catalogue.team_short_names)
+    folded = [_Mention(m.offset, m.token.casefold(), m.ids) for m in short_names]
+    return sorted([*names, *folded], key=lambda mention: mention.offset)
+
+
+# ------------------------------------------------------------------- numbers and gameweeks
+
+_NUMBER_WORDS: Mapping[str, int] = {
+    word: value
+    for value, word in enumerate(
+        (
+            "zero",
+            "one",
+            "two",
+            "three",
+            "four",
+            "five",
+            "six",
+            "seven",
+            "eight",
+            "nine",
+            "ten",
+            "eleven",
+            "twelve",
+            "thirteen",
+            "fourteen",
+            "fifteen",
+            "sixteen",
+            "seventeen",
+            "eighteen",
+            "nineteen",
+            "twenty",
+        )
+    )
+} | {
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "ninety": 90,
+    "hundred": 100,
+    "thousand": 1_000,
+    "million": 1_000_000,
+    "dozen": 12,
+}
+_UNGROUNDABLE_WORDS = (
+    "half",
+    "quarter",
+    "twice",
+    "thrice",
+    "first",
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+    "sixth",
+    "seventh",
+    "eighth",
+    "ninth",
+    "tenth",
+    "eleventh",
+    "twelfth",
+    "thirteenth",
+    "fourteenth",
+    "fifteenth",
+    "sixteenth",
+    "seventeenth",
+    "eighteenth",
+    "nineteenth",
+    "twentieth",
+)
+
+_GAMEWEEK = re.compile(
+    rf"(?<!\w)(?:gw|gameweek|game week)\s*([0-9]+|(?:{'|'.join(_NUMBER_WORDS)})\b)", re.IGNORECASE
+)
+_MONEY = re.compile(r"£[0-9][0-9,]*(\.[0-9]+)?(\s*(m|million|bn|k)\b)?", re.IGNORECASE)
+_EXACT_MONEY = re.compile(r"£([0-9]+\.[0-9])m")
+_NUMBER = re.compile(
+    r"(?<![A-Za-z0-9_.])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\.[0-9]+)?(%|[kKmMbB]\b)?"
+)
+_DECIMAL_STRING = re.compile(r"[+-]?[0-9]+(\.[0-9]+)?")
+
+type _TokenKind = Literal["number", "money", "invalid"]
+
+
+@dataclass(frozen=True)
+class _Number:
+    """A number in a text. `value` is None when its form is never acceptable."""
+
+    offset: int
+    token: str
+    kind: _TokenKind
+    value: Decimal | None
+
+
+def _money(match: re.Match[str]) -> tuple[_TokenKind, Decimal | None]:
+    exact = _EXACT_MONEY.fullmatch(match[0])
+    return ("money", Decimal(exact[1]) * 10) if exact else ("invalid", None)
+
+
+def _digits(match: re.Match[str]) -> tuple[_TokenKind, Decimal | None]:
+    if match[3] not in (None, "%"):
+        return "invalid", None
+    return "number", Decimal(match[1].replace(",", "") + (match[2] or ""))
+
+
+def _word(match: re.Match[str]) -> tuple[_TokenKind, Decimal | None]:
+    return "number", Decimal(_NUMBER_WORDS[match[0].casefold()])
+
+
+def _invalid(_: re.Match[str]) -> tuple[_TokenKind, Decimal | None]:
+    return "invalid", None
+
+
+# In the order of rule R6; each step reads the text with the earlier steps' tokens masked.
+_NUMBER_STEPS: tuple[
+    tuple[re.Pattern[str], Callable[[re.Match[str]], tuple[_TokenKind, Decimal | None]]], ...
+] = (
+    (re.compile(r"\b[0-9]{1,2}:[0-9]{2}\b"), _invalid),
+    (re.compile(r"\b[0-9]{1,2}\s?(am|pm)\b", re.IGNORECASE), _invalid),
+    (re.compile(r"\b[0-9]+(st|nd|rd|th)\b", re.IGNORECASE), _invalid),
+    (_MONEY, _money),
+    (_NUMBER, _digits),
+    (re.compile(r"(?:(?![0-9])\d)+"), _invalid),  # only the digits 0-9 can be compared
+    (re.compile(rf"\b(?:{'|'.join(_NUMBER_WORDS)})\b", re.IGNORECASE), _word),
+    (re.compile(rf"\b(?:{'|'.join(_UNGROUNDABLE_WORDS)})\b", re.IGNORECASE), _invalid),
+)
+
+
+def _numbers(text: str) -> list[_Number]:
+    """Every number token of a normalised text, gameweek mentions aside."""
+    text = _GAMEWEEK.sub(lambda match: "\0" * len(match[0]), text)
+    found: list[_Number] = []
+    for pattern, read in _NUMBER_STEPS:
+        for match in pattern.finditer(text):
+            found.append(_Number(match.start(), match[0].casefold(), *read(match)))
+            text = _mask(text, *match.span())
+    return sorted(found, key=lambda number: number.offset)
+
+
+def _gameweeks(text: str) -> list[tuple[int, str, int]]:
+    """(offset, token, gameweek) for every gameweek mention."""
+    return [
+        (
+            m.start(),
+            m[0].casefold(),
+            int(m[1]) if m[1].isdigit() else _NUMBER_WORDS[m[1].casefold()],
+        )
+        for m in _GAMEWEEK.finditer(text)
+    ]
+
+
+# ------------------------------------------------------------------- pointers and leaves
+
+_TEXT_KEYS = {"news", "reason", "summary"}
+_MONEY_KEYS = {"now_cost", "cost_change_event", "bank", "squad_value"}
+_TEAM_NAME_KEYS = {"team_short_name", "opponent_short_name", "team_name", "team_short_names"}
+_ARRAY_INDEX = re.compile(r"0|[1-9][0-9]*")
+
+type _Path = tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _Node:
+    path: _Path
+    value: Any
+    key: str  # the object key it sits under; a list item takes its list's key
+    parent: Any
+
+
+@dataclass(frozen=True)
+class _Leaf:
+    path: _Path
+    key: str
+    value: Any
+    owner: int | None  # the player it is about
+    direct: bool  # cited itself, not through a verdict summary
+
+
+def _segments(pointer: str) -> _Path | None:
+    """The unescaped segments of an RFC 6901 pointer; None when it is malformed."""
+    if not pointer.startswith("/") or re.search(r"~(?![01])", pointer):
+        return None
+    return tuple(s.replace("~1", "/").replace("~0", "~") for s in pointer[1:].split("/"))
+
+
+def _child(node: _Node, segment: str) -> _Node | None:
+    path = (*node.path, segment)
+    if segment == "-":
+        return None
+    if isinstance(node.value, dict) and segment in node.value:
+        return _Node(path, node.value[segment], segment, node.value)
+    if (
+        isinstance(node.value, list)
+        and _ARRAY_INDEX.fullmatch(segment)
+        and int(segment) < len(node.value)
+    ):
+        return _Node(path, node.value[int(segment)], node.key, node.value)
+    return None
+
+
+def _resolve(pointer: str, payload: Mapping[str, Any]) -> _Node | None:
+    segments = _segments(pointer)
+    if segments is None:
+        return None
+    node: _Node | None = _Node((), payload, "", None)
+    for segment in segments:
+        node = _child(node, segment) if node else None
+    return node
+
+
+def _owner(node: _Node, payload: Mapping[str, Any]) -> int | None:
+    match node.path:
+        case ("squad", "players", player_id, *_):
+            return int(player_id)
+        case ("squad", "flags", index, *_):
+            owner = payload["squad"]["flags"][int(index)]["element_id"]
+        case _:
+            owner = node.parent.get("element_id") if isinstance(node.parent, dict) else None
+    return owner if isinstance(owner, int) else None
+
+
+def _leaves(node: _Node, payload: Mapping[str, Any], *, direct: bool) -> Iterator[_Leaf]:
+    if isinstance(node.value, dict | list):
+        names = node.value if isinstance(node.value, dict) else map(str, range(len(node.value)))
+        for name in names:
+            child = _child(node, name)
+            if child:
+                yield from _leaves(child, payload, direct=direct)
+    else:
+        yield _Leaf(node.path, node.key, node.value, _owner(node, payload), direct)
+
+
+def _verdict_refs(strategy_id: str, payload: Mapping[str, Any]) -> list[str]:
+    node = _resolve(f"/strategies/{strategy_id}/verdict/fact_refs", payload)
+    return node.value if node else []
+
+
+def _may_be_container(pointer: str, node: _Node, payload: Mapping[str, Any]) -> bool:
+    match node.path:
+        case ("squad", "flags", _) | ("squad", "players", _, "fixtures", _):
+            return True
+        case ("strategies", strategy_id, *_):
+            return pointer in _verdict_refs(strategy_id, payload)
+        case _:
+            return False
+
+
+def _cited_leaves(refs: Sequence[str], payload: Mapping[str, Any]) -> list[_Leaf]:
+    """The leaves of every ref that resolves; a verdict summary brings its verdict's refs."""
+    direct: dict[_Path, _Leaf] = {}
+    expanded: dict[_Path, _Leaf] = {}
+    for ref in refs:
+        node = _resolve(ref, payload)
+        if node is None:
+            continue
+        direct |= {leaf.path: leaf for leaf in _leaves(node, payload, direct=True)}
+        match node.path:
+            case ("strategies", strategy_id, "verdict", "summary"):
+                for verdict_ref in _verdict_refs(strategy_id, payload):
+                    if cited := _resolve(verdict_ref, payload):
+                        leaves = _leaves(cited, payload, direct=False)
+                        expanded |= {leaf.path: leaf for leaf in leaves}
+    return list((expanded | direct).values())
+
+
+def _is_integer(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_money(leaf: _Leaf) -> bool:
+    return leaf.key in _MONEY_KEYS or leaf.key.endswith("_cost")
+
+
+def _signed(leaf: _Leaf) -> Decimal | None:
+    """The leaf as a number: an integer or a decimal string that is not an id."""
+    if leaf.key.endswith(("_id", "_ids")):
+        return None
+    if _is_integer(leaf.value):
+        return Decimal(leaf.value)
+    if isinstance(leaf.value, str) and _DECIMAL_STRING.fullmatch(leaf.value):
+        return Decimal(leaf.value)
+    return None
+
+
+@dataclass(frozen=True)
+class _Pool:
+    """What one sentence may state: the leaves about no player or about one it names."""
+
+    leaves: tuple[_Leaf, ...]
+    left_out: tuple[_Leaf, ...]
+    named: frozenset[int]
+
+    @cached_property
+    def numbers(self) -> set[Decimal]:
+        values = {abs(v) for leaf in self.leaves if (v := self._plain(leaf)) is not None}
+        # A verdict summary spells out figures of players this sentence may not name.
+        others = {abs(v) for leaf in self.left_out if (v := self._plain(leaf)) is not None}
+        for leaf in self.leaves:
+            if leaf.key in _TEXT_KEYS and isinstance(leaf.value, str):
+                found = _numbers(_normalise(leaf.value))
+                stated = {n.value for n in found if n.kind == "number" and n.value is not None}
+                values |= stated - others if leaf.key == "summary" else stated
+        return values
+
+    @staticmethod
+    def _plain(leaf: _Leaf) -> Decimal | None:
+        return None if _is_money(leaf) else _signed(leaf)
+
+    @cached_property
+    def money(self) -> set[Decimal]:
+        """Tenths of a million pounds."""
+        return {
+            abs(Decimal(leaf.value))
+            for leaf in self.leaves
+            if _is_money(leaf) and _is_integer(leaf.value)
+        }
+
+    @cached_property
+    def gameweeks(self) -> set[int]:
+        stated = {
+            leaf.value
+            for leaf in self.leaves
+            if (leaf.key == "gameweek" or leaf.key.endswith("_gameweek"))
+            and _is_integer(leaf.value)
+        }
+        counted = {int(leaf.key) for leaf in self.leaves if leaf.path[-2:-1] == ("fixture_counts",)}
+        return stated | counted
+
+    def teams(self, catalogue: Catalogue) -> set[int]:
+        names = {
+            _fold(leaf.value)
+            for leaf in self.leaves
+            if leaf.key in _TEAM_NAME_KEYS and isinstance(leaf.value, str)
+        }
+        return (
+            {leaf.value for leaf in self.leaves if leaf.key == "team_id"}
+            | {t.id for t in catalogue.teams if {_fold(t.name), _fold(t.short_name)} & names}
+            | {catalogue.team_of[player_id] for player_id in self.named}
+        )
+
+    def says(self, pattern: re.Pattern[str], keys: set[str] = _TEXT_KEYS) -> bool:
+        """Does a cited free text hold the pattern?"""
+        return any(
+            leaf.key in keys
+            and isinstance(leaf.value, str)
+            and pattern.search(_normalise(leaf.value))
+            for leaf in self.leaves
+        )
+
+    def holds(self, key: str, *values: object) -> bool:
+        return any(leaf.key == key and leaf.value in values for leaf in self.leaves)
+
+
+# ------------------------------------------------------------------- banned patterns (R8)
+
+_BANNED: Mapping[str, tuple[re.Pattern[str], ...]] = {
+    "free_transfer": (
+        re.compile(r"\bfree[\s-]+transfers?\b", re.IGNORECASE),
+        re.compile(r"\bFTs?\b"),
+        re.compile(
+            r"\b(roll(ed|ing|s)?|bank(ed|ing)?|save[ds]?|saving)\s+(over\s+)?"
+            r"(a|an|the|your|his|their)?\s*transfers?\b",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"\b(extra|spare|unused|remaining|additional|available|banked)\s+transfers?\b",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\btransfers?\s+in\s+hand\b", re.IGNORECASE),
+        re.compile(r"\bafford(s|ed|ing)?\b", re.IGNORECASE),
+        re.compile(
+            r"\b(a|the)\s+hit\b|\btransfer\s+hits?\b|\btake\s+a\s+hit\b",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\bcarry(ing)?\s+over\b", re.IGNORECASE),
+    ),
+    "price_prediction": (
+        re.compile(
+            r"\b(price|value)\s+(rises?|falls?|drops?|changes?)\s+(tonight|tomorrow|soon|next)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\bwill\s+(rise|fall|drop|increase|decrease)\b", re.IGNORECASE),
+    ),
+    "guarantee": (
+        re.compile(
+            r"\bguarante(e|ed|es|eing)\b|\bdefinitely\b|\bcertain(ly)?\b|\bsure\s+to\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "own_prediction": (
+        re.compile(r"\b(predict(s|ed|ion|ions)?|forecast(s|ed)?|projected)\b", re.IGNORECASE),
+        re.compile(
+            r"\b(likely|expected|set|due|bound|poised|tipped|going)\s+to\s+"
+            r"(score|haul|return|assist|blank|start|play|keep a clean sheet|rise|fall|drop|"
+            r"increase|decrease|go up|go down)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"\b(will|won't|will not|should|could|might)\s+"
+            r"(score|haul|return|assist|blank|keep a clean sheet)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "date_time": (
+        re.compile(
+            r"\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b", re.IGNORECASE
+        ),
+        re.compile(
+            r"\b(today|tonight|tomorrow|yesterday|this weekend|this evening)\b", re.IGNORECASE
+        ),
+    ),
+}
+_MONTH = re.compile(
+    r"\b(January|February|March|April|May|June|July|August|September|October|November|December"
+    r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\b"
+)
+_EXPECTED_POINTS = "fpl's expected points"
+
+# ------------------------------------------------------------------- claim words (R9)
+
+
+def _availability(status: str, kind: str) -> Callable[[_Pool, re.Pattern[str]], bool]:
+    return lambda pool, word: (
+        pool.holds("status", status) or pool.holds("kind", kind) or pool.says(word)
+    )
+
+
+def _captaincy(pool: _Pool, word: re.Pattern[str]) -> bool:
+    return pool.says(word) or any(
+        "captain" in "/".join(leaf.path)
+        or (isinstance(leaf.value, str) and "captain" in leaf.value.casefold())
+        for leaf in pool.leaves
+    )
+
+
+def _slot(accepts: Callable[[int], bool]) -> Callable[[_Pool, re.Pattern[str]], bool]:
+    return lambda pool, _: any(
+        leaf.key == "squad_slot" and _is_integer(leaf.value) and accepts(leaf.value)
+        for leaf in pool.leaves
+    )
+
+
+def _direction(accepts: Callable[[Decimal], bool]) -> Callable[[_Pool, re.Pattern[str]], bool]:
+    return lambda pool, _: any(
+        accepts(value) for leaf in pool.leaves if (value := _signed(leaf)) is not None
+    )
+
+
+_CLAIMS: tuple[tuple[re.Pattern[str], Callable[[_Pool, re.Pattern[str]], bool]], ...] = tuple(
+    (re.compile(rf"\b(?:{words})\b", re.IGNORECASE), backed)
+    for words, backed in (
+        (r"injur\w*", _availability("i", "injured")),
+        (r"suspen\w*", _availability("s", "suspended")),
+        (r"doubt\w*", _availability("d", "doubtful")),
+        (r"unavailable", _availability("u", "unavailable")),
+        (r"ruled\s+out", _availability("n", "unavailable")),
+        (r"captain\w*", _captaincy),
+        (r"vice", lambda pool, word: pool.holds("is_vice_captain", True) or pool.says(word)),
+        (r"bench\w*", _slot(lambda slot: slot > LAST_STARTING_SLOT)),
+        (r"starter|starting", _slot(lambda slot: slot <= LAST_STARTING_SLOT)),
+        (r"home", lambda pool, _: pool.holds("venue", "H")),
+        (r"away", lambda pool, _: pool.holds("venue", "A")),
+        (r"up|gained|gains|rose|rises|risen|increased", _direction(lambda value: value > 0)),
+        (
+            r"down|lost|loses|fell|falls|fallen|decreased|dropped",
+            _direction(lambda value: value < 0),
+        ),
+    )
+)
+
+# ------------------------------------------------------------------- the rules
+
+type _Finding = tuple[str, int, str]  # rule, offset in the sentence, detail
+
+_LINE_BREAK = re.compile(r"[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
+_NEXT_SENTENCE = re.compile(r"[.!?\u2026][\"'\u2019\u201d)\]]*\s+\S")
+_MARKUP_OR_LINK = re.compile(
+    r"[<>]|://|\bmailto:|\bwww\.|\b[a-z0-9-]+\.(?:com|org|net|io|co\.uk)\b", re.IGNORECASE
+)
+_READER = re.compile(r"\b(?:you|your|yours|yourself|yourselves)\b", re.IGNORECASE)
+
+
+def _quote(what: str, token: str) -> str:
+    """How every detail quotes the offending words, normalised."""
+    return f"{what} token='{token}'"
+
+
+def _shape(sentence: Sentence) -> Iterator[_Finding]:
+    """R1, per sentence."""
+    text = sentence.text
+    words = len(text.split())
+    if not 1 <= len(text) <= MAX_CHARACTERS:
+        yield "R1", 0, f"text has {len(text)} characters, allowed 1 to {MAX_CHARACTERS}"
+    if words > MAX_WORDS:
+        yield "R1", 0, f"text has {words} words, allowed at most {MAX_WORDS}"
+    if _LINE_BREAK.search(text):
+        yield "R1", 0, "text has a line break"
+    elif match := _NEXT_SENTENCE.search(text):
+        yield "R1", match.start(), "text holds more than one sentence"
+    if match := _MARKUP_OR_LINK.search(unicodedata.normalize("NFKC", text)):
+        yield "R1", match.start(), f"text has {_quote('markup or a link:', match[0].casefold())}"
+    if len(sentence.fact_refs) > MAX_REFS:
+        yield "R1", 0, f"{len(sentence.fact_refs)} fact_refs, allowed at most {MAX_REFS}"
+
+
+def _references(sentence: Sentence, payload: Mapping[str, Any]) -> Iterator[_Finding]:
+    """R2. The offset is the position of the ref in the list."""
+    seen: set[_Path] = set()
+    fixtures: dict[_Path, set[str]] = {}
+    for position, ref in enumerate(sentence.fact_refs):
+        node = _resolve(ref, payload)
+        if node is None:
+            yield "R2", position, f"fact_ref {ref!r} does not resolve in the facts"
+            continue
+        if isinstance(node.value, dict | list):
+            if not _may_be_container(ref, node, payload):
+                yield "R2", position, f"fact_ref {ref!r} is not a single value"
+        elif node.value is None or node.value is False:
+            yield "R2", position, f"fact_ref {ref!r} is false or null and supports no claim"
+        if node.path in seen:
+            yield "R2", position, f"fact_ref {ref!r} is cited twice"
+        seen.add(node.path)
+        if "fixtures" in node.path[:-1]:
+            at = node.path.index("fixtures")
+            fixtures.setdefault(node.path[:at], set()).add(node.path[at + 1])
+    for owner, indexes in fixtures.items():
+        if len(indexes) > 1:
+            detail = f"two different fixtures of /{'/'.join(owner)} in one sentence"
+            yield "R2", len(sentence.fact_refs), detail
+
+
+def _general(
+    sentence: Sentence, text: str, players: list[_Mention], teams: list[_Mention]
+) -> Iterator[_Finding]:
+    """R3 for a general sentence: it may name nothing that would need a fact."""
+    if sentence.fact_refs:
+        yield "R3", 0, "a general sentence has fact_refs"
+    found = [("player", m.offset, m.token) for m in players]
+    found += [("team", m.offset, m.token) for m in teams]
+    found += [("number", n.offset, n.token) for n in _numbers(text)]
+    found += [("gameweek", offset, token) for offset, token, _ in _gameweeks(text)]
+    found += [("reader", m.start(), m[0].casefold()) for m in _READER.finditer(text)]
+    for what, offset, token in found:
+        yield "R3", offset, f"{_quote(what, token)} in a general sentence"
+
+
+def _names(
+    players: list[_Mention],
+    teams: list[_Mention],
+    leaves: Sequence[_Leaf],
+    pool: _Pool,
+    catalogue: Catalogue,
+) -> Iterator[_Finding]:
+    """R4, R4b and R5."""
+    here = "at this sentence's fact_refs"
+    owners = {leaf.owner for leaf in leaves}
+    for player in players:
+        if not player.ids & owners:
+            who = f"{_quote('player', player.token)} (id {sorted(player.ids)})"
+            yield "R4", player.offset, f"{who} is not a player {here}"
+    for owner in {leaf.owner for leaf in leaves if leaf.direct} - pool.named - {None}:
+        name = catalogue.web_name_of.get(owner, "unknown") if owner is not None else ""
+        yield "R4b", 0, f"cited player {owner} ({name}) is not named in the sentence"
+    allowed = pool.teams(catalogue)
+    for team in teams:
+        if not team.ids & allowed:
+            yield "R5", team.offset, f"{_quote('team', team.token)} is not a team {here}"
+
+
+def _figures(text: str, pool: _Pool, payload_gameweek: int) -> Iterator[_Finding]:
+    """R6 and R7."""
+    here = "at this sentence's fact_refs"
+    for number in _numbers(text):
+        if number.kind == "invalid":
+            detail = f"{_quote('number', number.token)} is written in a form that is not allowed"
+            yield "R6", number.offset, detail
+        elif number.value not in (pool.money if number.kind == "money" else pool.numbers):
+            detail = f"{_quote(number.kind, number.token)} matches no value {here}"
+            yield "R6", number.offset, detail
+    for offset, token, gameweek in _gameweeks(text):
+        if gameweek != payload_gameweek and gameweek not in pool.gameweeks:
+            detail = (
+                f"{_quote('gameweek', token)} is neither the payload gameweek {payload_gameweek} "
+                f"nor a gameweek value {here}"
+            )
+            yield "R7", offset, detail
+
+
+def _banned(
+    sentence: Sentence, text: str, leaves: Sequence[_Leaf], pool: _Pool
+) -> Iterator[_Finding]:
+    """R8, for both kinds of sentence."""
+    for group, patterns in _BANNED.items():
+        matches = [match for pattern in patterns if (match := pattern.search(text))]
+        if matches:
+            first = min(matches, key=lambda match: match.start())
+            quoted = _quote(f"{group} pattern", first[0].casefold())
+            yield "R8", first.start(), f"{quoted} is banned"
+    for month in _MONTH.finditer(text):
+        if not pool.says(re.compile(rf"\b{month[0]}\b"), {"news", "reason"}):
+            detail = f"{_quote('month', month[0].casefold())} is not in the cited news or reason"
+            yield "R8", month.start(), detail
+            break
+    refs = {_segments(ref) for ref in sentence.fact_refs}
+    cites_prediction = any(
+        leaf.key == "ep_next" and (leaf.path in refs or not leaf.direct) for leaf in leaves
+    )
+    if cites_prediction and _EXPECTED_POINTS not in text.casefold():
+        yield "R8", 0, 'ep_next is cited without the words "FPL\'s expected points"'
+
+
+def _claims(text: str, pool: _Pool) -> Iterator[_Finding]:
+    """R9."""
+    for pattern, backed in _CLAIMS:
+        for match in pattern.finditer(text):
+            if not backed(pool, pattern):
+                quoted = _quote("claim word", match[0].casefold())
+                yield "R9", match.start(), f"{quoted} is not supported by any cited fact"
+
+
+def _sentence(
+    sentence: Sentence, payload: Mapping[str, Any], catalogue: Catalogue
+) -> Iterator[_Finding]:
+    text = _normalise(sentence.text)
+    players, _ = _mentions(text.casefold(), catalogue.player_names)
+    teams = _team_mentions(text, catalogue)
+    named = frozenset(player_id for player in players for player_id in player.ids)
+    leaves = _cited_leaves(sentence.fact_refs, payload)
+    in_pool = [leaf.owner is None or leaf.owner in named for leaf in leaves]
+    pool = _Pool(
+        leaves=tuple(leaf for leaf, kept in zip(leaves, in_pool, strict=True) if kept),
+        left_out=tuple(leaf for leaf, kept in zip(leaves, in_pool, strict=True) if not kept),
+        named=named,
+    )
+
+    yield from _shape(sentence)
+    yield from _references(sentence, payload)
+    yield from _banned(sentence, text, leaves, pool)
+    if sentence.kind == "general":
+        yield from _general(sentence, text, players, teams)
+        return
+    if not sentence.fact_refs:
+        yield "R3", 0, "a specific sentence has no fact_refs"
+    if not (players or teams or _numbers(text) or _gameweeks(text)):
+        yield "R3", 0, "a specific sentence names no player, team, number or gameweek"
+    yield from _names(players, teams, leaves, pool, catalogue)
+    yield from _figures(text, pool, payload["gameweek"])
+    yield from _claims(text, pool)
+
+
+def _schema_violations(error: ValidationError, output: object) -> list[GroundingViolation]:
+    """R1 for an output of the wrong shape, placed at the sentence when there is one."""
+    explanation = output.get("explanation") if isinstance(output, dict) else None
+    before_application = len(explanation) if isinstance(explanation, list) else 0
+    violations = []
+    for problem in error.errors():
+        index = None
+        match problem["loc"]:
+            case ("sentences" | "explanation", int(position), *_):
+                index = position
+            case ("application", int(position), *_):
+                index = before_application + position
+        where = "/".join(map(str, problem["loc"])) or "output"
+        violations.append(GroundingViolation("R1", index, f"{where}: {problem['msg']}"))
+    return violations
+
+
+def _count(what: str, sentences: Sequence[Sentence], low: int, high: int) -> Iterator[_Finding]:
+    if not low <= len(sentences) <= high:
+        yield "R1", 0, f"{what} has {len(sentences)} sentences, allowed {low} to {high}"
+
+
+def _report(summary: ReportSummary, payload: Mapping[str, Any]) -> Iterator[_Finding]:
+    yield from _count("sentences", summary.sentences, 3, 10)
+    if summary.gameweek != payload["gameweek"]:
+        detail = (
+            f"ReportSummary.gameweek is {summary.gameweek}, "
+            f"payload gameweek is {payload['gameweek']}"
+        )
+        yield "R7", 0, detail
+
+
+def _strategy(
+    output: StrategyExplanation, payload: Mapping[str, Any], requested_id: str | None
+) -> Iterator[_Finding]:
+    if output.strategy_id != requested_id:
+        yield "R1", 0, f"strategy_id is {output.strategy_id!r}, requested {requested_id!r}"
+    outcome = _resolve(f"/strategies/{requested_id}/verdict/outcome", payload)
+    applies = outcome is None or outcome.value not in ("not_applicable", "needs_league_data")
+    yield from _count("explanation", output.explanation, 2, 4)
+    yield from _count("application", output.application, 2 if applies else 1, 6)
+
+
+def _sections(output: StrategyExplanation) -> Iterator[tuple[int, _Finding]]:
+    """R3: the explanation is general, the application specific."""
+    kinds = ["general"] * len(output.explanation) + ["specific"] * len(output.application)
+    for index, (sentence, wanted) in enumerate(
+        zip([*output.explanation, *output.application], kinds, strict=True)
+    ):
+        if sentence.kind != wanted:
+            section = "explanation" if wanted == "general" else "application"
+            yield index, ("R3", 0, f"an {section} sentence must be {wanted}")
+
+
+def validate(
+    output: object,
+    payload: Mapping[str, Any],
+    catalogue: Catalogue,
+    output_kind: OutputKind,
+    requested_id: str | None = None,
+) -> list[GroundingViolation]:
+    """Every way `output` breaks rules R1 to R9 against `payload`; empty when it may be shown.
+
+    `output` is the parsed JSON and `payload` the facts exactly as sent. `requested_id` is the
+    strategy asked for, and is needed when `output_kind` is "strategy".
+    """
+    schema = ReportSummary if output_kind == "report" else StrategyExplanation
+    try:
+        parsed = schema.model_validate(output)
+    except ValidationError as error:
+        return _schema_violations(error, output)
+
+    found: list[tuple[int | None, _Finding]] = []
+    if isinstance(parsed, ReportSummary):
+        sentences = parsed.sentences
+        found += [(None, finding) for finding in _report(parsed, payload)]
+    else:
+        sentences = [*parsed.explanation, *parsed.application]
+        found += [(None, finding) for finding in _strategy(parsed, payload, requested_id)]
+        found += _sections(parsed)
+    for index, sentence in enumerate(sentences):
+        found += [(index, finding) for finding in _sentence(sentence, payload, catalogue)]
+    found.sort(key=lambda item: (-1 if item[0] is None else item[0], item[1]))
+    return [GroundingViolation(rule, index, detail) for index, (rule, _, detail) in found]
