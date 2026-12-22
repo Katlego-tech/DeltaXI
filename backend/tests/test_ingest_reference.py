@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 import pytest
-from fake_fpl import FETCHED_AT, FakeClock, FakeFpl, ok, recorded
+from fake_fpl import FETCHED_AT, RESPONSE_SECONDS, FakeClock, FakeFpl, ok, recorded
 from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import SQLModel, func, select
@@ -191,7 +191,7 @@ async def test_teams_gameweeks_chips_and_fixtures_hold_what_fpl_sent(
 
 
 @pytest.mark.parametrize(
-    ("moment", "current", "described"),
+    ("fetched_at", "current", "described"),
     [
         (datetime(2026, 8, 1, tzinfo=UTC), None, 1),  # before the season's first deadline
         (datetime(2026, 12, 26, 11, 0, tzinfo=UTC), 17, 18),  # exactly at a deadline
@@ -200,16 +200,34 @@ async def test_teams_gameweeks_chips_and_fixtures_hold_what_fpl_sent(
 )
 async def test_snapshots_describe_the_next_gameweek(
     db: AsyncSession,
-    client: FplClient,
-    redis: Redis,
-    moment: datetime,
+    refresh: Refresh,
+    clock: FakeClock,
+    fetched_at: datetime,
     current: int | None,
     described: int,
 ) -> None:
-    run = await refresh_reference(db, client, TtlCache(redis), now=lambda: moment)
+    clock.now += (fetched_at - clock.utc_now()).total_seconds() - RESPONSE_SECONDS
+    run = await refresh()
     assert (run.status, run.gameweek) == (RunStatus.complete, current)
     snapshots = await stored(db, PlayerGameweekSnapshot)
+    assert {snapshot.captured_at for snapshot in snapshots} == {fetched_at}
     assert {snapshot.gameweek for snapshot in snapshots} == {described}
+
+
+async def test_a_bootstrap_cached_before_a_deadline_is_not_filed_after_it(
+    db: AsyncSession, refresh: Refresh, clock: FakeClock, fpl: FakeFpl
+) -> None:
+    deadline = datetime(2026, 12, 26, 11, 0, tzinfo=UTC)  # of gameweek 17
+    clock.now += (deadline - clock.utc_now()).total_seconds() - 3600
+    await refresh()
+    before = [row.model_dump() for row in await stored(db, PlayerGameweekSnapshot)]
+    assert {row["gameweek"] for row in before} == {17}
+
+    clock.now += 7200
+    run = await refresh()
+    assert fpl.paths == BOTH  # the second refresh used the cached copy
+    assert (run.status, run.gameweek) == (RunStatus.complete, 17)
+    assert [row.model_dump() for row in await stored(db, PlayerGameweekSnapshot)] == before
 
 
 # --- Running it again ---
@@ -338,6 +356,17 @@ async def test_a_value_the_model_does_not_know_fails_loudly(
     run = await refresh()
     assert run.status == RunStatus.failed
     assert run.error is not None and str(next(iter(change.values()))) in run.error
+    assert await counts(db) == NOTHING
+
+
+async def test_a_chip_the_model_does_not_know_fails_loudly(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    first, *others = BOOTSTRAP["chips"]
+    fpl.queue = [ok({**BOOTSTRAP, "chips": [{**first, "name": "mystery"}, *others]})]
+    run = await refresh()
+    assert run.status == RunStatus.failed
+    assert run.error is not None and "mystery" in run.error
     assert await counts(db) == NOTHING
 
 
