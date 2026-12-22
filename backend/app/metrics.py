@@ -43,6 +43,14 @@ class PickRow(_Frozen):
     position: int
 
 
+class LeagueEntryRow(_Frozen):
+    """One line of the league standings."""
+
+    manager_id: int
+    rank: int
+    total: int
+
+
 class LeagueAssetMetric(_Frozen):
     element_id: int
     owners_count: int
@@ -63,6 +71,19 @@ class LeagueMetrics(_Frozen):
     assets: list[LeagueAssetMetric]
     rank_threat: list[LeagueAssetMetric]
     computed_at: AwareDatetime
+
+
+class DifferentialRow(_Frozen):
+    element_id: int
+    my_multiplier: int
+    rival_multiplier: int
+    delta: int
+
+
+class LeaderComparison(_Frozen):
+    rival_manager_id: int
+    compared_against: Literal["leader", "second"]
+    rows: list[DifferentialRow]
 
 
 def league_metrics(
@@ -154,4 +175,55 @@ def _asset_metric(
         ml_eo_pct=round_half_up_2dp(100 * total, n_entries),
         my_multiplier=mine,
         net_exposure_pp=round_half_up_2dp(100 * mine * n_entries - 100 * total, n_entries),
+    )
+
+
+def pick_comparison_target(
+    entries: Sequence[LeagueEntryRow], me: int
+) -> tuple[int, Literal["leader", "second"]]:
+    """Whom to compare me with: the leader or, when I lead, second place."""
+    if all(entry.manager_id != me for entry in entries):
+        raise ValueError(f"manager {me} is not in the standings")
+    ranked = sorted(entries, key=lambda entry: (entry.rank, -entry.total, entry.manager_id))
+    if ranked[0].manager_id != me:
+        return ranked[0].manager_id, "leader"
+    if len(ranked) < 2:
+        raise ValueError(f"manager {me} is the only entry")
+    return ranked[1].manager_id, "second"
+
+
+def differential_vs(picks: Sequence[PickRow], me: int, rival: int) -> list[DifferentialRow]:
+    """Assets whose multiplier differs between us: the biggest difference first, then by id."""
+    if me == rival:
+        raise ValueError(f"manager {me} cannot be compared with themselves")
+    mine, theirs = (
+        {row.element_id: row.multiplier for row in picks if row.manager_id == manager_id}
+        for manager_id in (me, rival)
+    )
+    if not mine:
+        raise MissingPicksError(me)
+    if not theirs:
+        raise MissingPicksError(rival)
+    rows = [
+        DifferentialRow(
+            element_id=element_id,
+            my_multiplier=mine.get(element_id, 0),
+            rival_multiplier=theirs.get(element_id, 0),
+            delta=mine.get(element_id, 0) - theirs.get(element_id, 0),
+        )
+        for element_id in mine.keys() | theirs.keys()
+    ]
+    return sorted(
+        (row for row in rows if row.delta != 0), key=lambda row: (-abs(row.delta), row.element_id)
+    )
+
+
+def leader_comparison(
+    picks: Sequence[PickRow], entries: Sequence[LeagueEntryRow], me: int
+) -> LeaderComparison:
+    rival, compared_against = pick_comparison_target(entries, me)
+    return LeaderComparison(
+        rival_manager_id=rival,
+        compared_against=compared_against,
+        rows=differential_vs(picks, me, rival),
     )
