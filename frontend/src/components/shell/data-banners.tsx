@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { PartialInfo, PartialLeague, StaleInfo } from "@/lib/api";
+import type { LeagueRef, PartialInfo, PartialLeague, StaleInfo } from "@/lib/api";
 import { age, timestamp } from "@/lib/format";
 
 interface DataBannersProps {
@@ -7,19 +7,20 @@ interface DataBannersProps {
   partial: PartialInfo | null;
   /** The gameweek the shown data belongs to. */
   gameweek: number | null;
-  /** Used in place of "League {id}" when the response names its league. */
-  leagueName?: string;
+  /** The leagues the response names; any other is shown as "League {id}". */
+  leagues?: Pick<LeagueRef, "league_id" | "name">[];
 }
 
 /** The objects decide, not `status`: both can be set, and then both show, stale first. */
-export function DataBanners({ stale, partial, gameweek, leagueName }: DataBannersProps) {
+export function DataBanners({ stale, partial, gameweek, leagues }: DataBannersProps) {
   if (!stale && !partial?.leagues.length) return null;
+  const nameOf = (id: number) => leagues?.find(({ league_id }) => league_id === id)?.name ?? `League ${id}`;
   return (
     <ul className="mb-4 space-y-2">
       {stale && <Banner>{staleText(stale, gameweek)}</Banner>}
       {partial?.leagues.map((league) => (
         <Banner key={league.league_id}>
-          <b className="font-[650]">{leagueName ?? `League ${league.league_id}`} is incomplete.</b> {partialText(league)}
+          <b className="font-[650]">{nameOf(league.league_id)} is incomplete.</b> {partialText(league)}
         </Banner>
       ))}
     </ul>

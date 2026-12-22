@@ -234,6 +234,69 @@ export interface ReportResponse extends Envelope {
   narrative: ReportNarrative;         // §3.7
 }
 
+export interface LeagueRun {
+  run_id: string;                     // IngestionRun.id
+  status: RunStatus;
+  gameweek: number | null;
+  started_at: ISODateTime;
+  finished_at: ISODateTime | null;
+  failed_entry_ids: number[];         // IngestionRun.failed_entry_ids (non-empty for a partial run)
+  error: string | null;
+}
+export interface LeagueItem extends LeagueRef {
+  league_type: string;                // MiniLeague.league_type, FPL's raw value
+  ingested_gameweek: number | null;   // newest gameweek with a complete or partial league run; null if none
+  metrics_status: "complete" | "partial" | null;   // LeagueMetrics.status for G; null when not analysed
+  n_entries: number | null;           // LeagueMetrics.n_entries
+  expected_entries: number | null;    // LeagueMetrics.expected_entries
+  my_rank: number | null;             // LeagueEntry.rank of me at G
+  my_total: number | null;            // LeagueEntry.total of me at G
+  last_run: LeagueRun | null;         // the newest league IngestionRun for this league, any status
+}
+export interface LeaguesResponse extends Envelope {
+  generated_at: ISODateTime;          // entry run finished_at
+  gameweek: number;                   // G
+  size_cap: number;
+  leagues: LeagueItem[];              // order: eligible, skipped_size, skipped_public; then league_id ascending
+}
+
+/** The player fields the API joins onto every league row. */
+export interface PlayerLabel { web_name: string; team_short_name: string; position: Position }
+export interface LeagueAssetOut extends LeagueAssetMetric, PlayerLabel {
+  in_my_squad: boolean;               // in my 15 picks for this gameweek (a benched asset is true with my_multiplier 0)
+  my_squad_slot: number | null;       // my slot 1-15, null when not owned
+}
+export interface LeagueOverviewResponse extends Envelope {
+  computed_at: ISODateTime;           // LeagueMetrics.computed_at
+  gameweek: number;                   // LeagueMetrics.gameweek
+  league: LeagueRef;
+  n_entries: number;                  // LeagueMetrics.n_entries
+  expected_entries: number;           // LeagueMetrics.expected_entries
+  missing_entry_ids: number[];        // LeagueMetrics.missing_entry_ids
+  assets: LeagueAssetOut[];           // every asset, metrics.md §5.6 order
+  rank_threat: LeagueAssetOut[];      // net exposure below zero, metrics.md §5.7 order
+}
+
+export interface EntryRef {
+  manager_id: number;
+  entry_name: string;                 // Manager.entry_name
+  player_name: string;                // Manager.player_name
+  rank: number;                       // LeagueEntry.rank
+  total: number;                      // LeagueEntry.total
+}
+export interface DifferentialRowOut extends DifferentialRow, PlayerLabel {}
+export interface DifferentialsResponse extends Envelope {
+  computed_at: ISODateTime;           // now (computed per request)
+  standings_as_of: ISODateTime;       // finished_at of the league run that stored the standings and picks
+  gameweek: number;
+  league: LeagueRef;
+  rival_manager_id: number;
+  compared_against: "leader" | "second";   // "second" only when I am the leader
+  rival: EntryRef;
+  me: EntryRef;
+  rows: DifferentialRowOut[];         // metrics.md §5.8 order; [] when every multiplier is equal
+}
+
 /** The codes this version knows. The contract types `code` as a string, so others may arrive. */
 export type ErrorCode =
   | "not_found"
@@ -331,6 +394,21 @@ export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return body as unknown as HealthResponse;
 }
 
-/** The report for `gw` as it stands in the address, or for the next gameweek. */
+/** `gw` is passed on as it stands in the address: the API judges it. */
+const forGameweek = (path: string, gw: string | null) =>
+  gw === null ? path : `${path}?gw=${encodeURIComponent(gw)}`;
+
+/** The report for `gw`, or for the next gameweek. */
 export const getReport = (gw: string | null, signal?: AbortSignal) =>
-  apiGet<ReportResponse>(gw === null ? "/report" : `/report?gw=${encodeURIComponent(gw)}`, signal);
+  apiGet<ReportResponse>(forGameweek("/report", gw), signal);
+
+/** Every league I am in, the skipped ones included. */
+export const getLeagues = (signal?: AbortSignal) => apiGet<LeaguesResponse>("/leagues", signal);
+
+/** What a league owns, for `gw` or for the gameweek under way. */
+export const getOverview = (id: string, gw: string | null, signal?: AbortSignal) =>
+  apiGet<LeagueOverviewResponse>(forGameweek(`/leagues/${encodeURIComponent(id)}/overview`, gw), signal);
+
+/** Where I differ from the leader, or from second place when I lead. */
+export const getDifferentials = (id: string, gw: string | null, signal?: AbortSignal) =>
+  apiGet<DifferentialsResponse>(forGameweek(`/leagues/${encodeURIComponent(id)}/differentials`, gw), signal);
