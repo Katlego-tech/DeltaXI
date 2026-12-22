@@ -1,0 +1,19 @@
+{
+  "holdings": {
+    "1": {"element_id": 1, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 60, "sell_cost": 61},
+    "115": {"element_id": 115, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 45, "sell_cost": 50},
+    "502": {"element_id": 502, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 45, "sell_cost": 43},
+    "230": {"element_id": 230, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 55, "sell_cost": 55},
+    "504": {"element_id": 504, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 50, "sell_cost": 52},
+    "40": {"element_id": 40, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 75, "sell_cost": 79},
+    "52": {"element_id": 52, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 50, "sell_cost": 49},
+    "68": {"element_id": 68, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 60, "sell_cost": 64},
+    "13": {"element_id": 13, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 75, "sell_cost": 75},
+    "183": {"element_id": 183, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 50, "sell_cost": 50},
+    "411": {"element_id": 411, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 155, "sell_cost": 156},
+    "109": {"element_id": 109, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 45, "sell_cost": 46},
+    "229": {"element_id": 229, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 60, "sell_cost": 60},
+    "346": {"element_id": 346, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 60, "sell_cost": 60},
+    "165": {"element_id": 165, "purchase_source": "season_start", "purchase_gameweek": 1, "purchase_cost": 75, "sell_cost": 75}
+  }
+}
