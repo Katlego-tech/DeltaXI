@@ -27,6 +27,7 @@ from league_example import (
     store_example,
     store_full_size_league,
 )
+from sqlalchemy import Engine, event
 from sqlmodel import Session
 from test_metrics import LEAGUE, ME, example_picks
 
@@ -163,6 +164,23 @@ async def test_another_missing_entry_does_not_make_it_partial(
     body = (await get(DIFFERENTIALS)).json()
     assert (body["status"], body["partial"]) == ("complete", None)
     assert body["rows"] == EXAMPLE["rows"]
+
+
+async def test_only_two_squads_are_read(environment: pytest.MonkeyPatch, session: Session) -> None:
+    store_example(session)
+    rows_read: list[int] = []
+
+    def count_pick_rows(_connection: Any, cursor: Any, statement: str, *_: Any) -> None:
+        if "FROM gameweekpick" in statement:
+            rows_read.append(cursor.rowcount)
+
+    event.listen(Engine, "after_cursor_execute", count_pick_rows)
+    try:
+        assert (await get(DIFFERENTIALS)).status_code == 200
+    finally:
+        event.remove(Engine, "after_cursor_execute", count_pick_rows)
+
+    assert sorted(rows_read) == [1, 30]  # is there any data at all, then my squad and the rival's
 
 
 @pytest.mark.parametrize(
