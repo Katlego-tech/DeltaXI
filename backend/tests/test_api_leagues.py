@@ -19,8 +19,8 @@ from league_example import (
     assert_envelope,
     assert_error,
     assert_json_types,
+    assert_p95_under_limit,
     get,
-    p95_ms,
     store_example,
     store_full_size_league,
 )
@@ -302,6 +302,4 @@ async def test_p95_with_ten_full_leagues_is_under_200_ms(
         add_mini_league(session, league_id, size=100)
         add_standings(session, standings, league_id=league_id)
         add_league_run(session, league_id=league_id)
-    p95 = await p95_ms("/leagues")
-    print(f"leagues p95: {p95:.1f} ms")
-    assert p95 < 200
+    await assert_p95_under_limit("/leagues")

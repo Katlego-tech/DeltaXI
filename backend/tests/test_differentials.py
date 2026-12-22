@@ -22,8 +22,8 @@ from league_example import (
     assert_envelope,
     assert_error,
     assert_json_types,
+    assert_p95_under_limit,
     get,
-    p95_ms,
     store_example,
     store_full_size_league,
 )
@@ -297,6 +297,4 @@ async def test_no_request_reaches_fpl(environment: pytest.MonkeyPatch, session: 
 
 async def test_p95_is_under_200_ms(environment: pytest.MonkeyPatch, session: Session) -> None:
     store_full_size_league(session)
-    p95 = await p95_ms(DIFFERENTIALS)
-    print(f"differentials p95: {p95:.1f} ms")
-    assert p95 < 200
+    await assert_p95_under_limit(DIFFERENTIALS)
