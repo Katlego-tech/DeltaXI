@@ -557,11 +557,11 @@ class _Pool:
         )
 
     def says(self, pattern: re.Pattern[str], keys: set[str] = _TEXT_KEYS) -> bool:
-        """Does a cited free text hold the pattern?"""
+        """Does a cited free text hold the pattern, the names of chips aside?"""
         return any(
             leaf.key in keys
             and isinstance(leaf.value, str)
-            and pattern.search(_normalise(leaf.value))
+            and pattern.search(_without_chips(_normalise(leaf.value)))
             for leaf in self.leaves
         )
 
@@ -638,8 +638,12 @@ _EXPECTED_POINTS = "fpl's expected points"
 
 
 def _availability(status: str, kind: str) -> Callable[[_Pool, re.Pattern[str]], bool]:
+    """A verdict summary backs no status, as it may be another player's; the code it cites does."""
     return lambda pool, word: (
-        pool.holds("status", status) or pool.holds("kind", kind) or pool.says(word)
+        pool.holds("status", status)
+        or pool.holds("kind", kind)
+        or pool.holds("ineligible_reason", f"status_{status}")
+        or pool.says(word, _TEXT_KEYS - {"summary"})
     )
 
 
@@ -661,6 +665,7 @@ def _bench(pool: _Pool, _: re.Pattern[str]) -> bool:
     """A named player needs his own slot; the bench count speaks for nobody in particular."""
     return any(
         (leaf.path[-1] == "bench" and not pool.named)
+        or (leaf.key == "ineligible_reason" and leaf.value == "bench")
         or (
             leaf.key == "squad_slot" and _is_integer(leaf.value) and leaf.value > LAST_STARTING_SLOT
         )
@@ -717,6 +722,14 @@ _CHIPS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"wildcard", "wildcard"),
     )
 )
+
+
+def _without_chips(text: str) -> str:
+    """The Triple captain of a cited text says nothing about the captain."""
+    for chip, _ in _CHIPS:
+        text = chip.sub(lambda match: "\0" * len(match[0]), text)
+    return text
+
 
 # ------------------------------------------------------------------- the rules
 

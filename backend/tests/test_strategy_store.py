@@ -53,7 +53,12 @@ from app.models import (
     StrategyResult,
 )
 from app.report.facts import IncompleteData, NoSquadYet
-from app.strategies.store import build_context, read_eligible_leagues, refresh_strategies
+from app.strategies.store import (
+    build_context,
+    read_eligible_leagues,
+    read_results,
+    refresh_strategies,
+)
 
 HOUR = timedelta(hours=1)
 RIVAL = 8001
@@ -169,6 +174,24 @@ async def test_a_changed_threshold_stores_one_row_and_changing_back_none(
         NarrativeStatus.ok,
         "constructed",
     )
+
+
+async def test_new_wording_reaches_facts_that_did_not_change(
+    stored: None, session: Session, db: AsyncSession
+) -> None:
+    """Constructed: rows written before the wording of a verdict changed."""
+    await refresh(db)
+    for row in rows_in(session):
+        row.verdict = row.verdict | {"summary": f"Old wording of {row.strategy_id}."}
+        row.facts_hash = expected_hash(row.facts, row.verdict)
+    session.commit()
+
+    await refresh(db, hours=1)
+    served = await read_results(db, ME, GW, [])
+    assert [(x.strategy.id, x.row.facts, x.row.verdict) for x in served if x.row] == WORKED
+    # The hash covers the verdict, so the new wording is a new row; the old one is dated earlier.
+    old = [row for row in rows_in(session) if row.verdict["summary"].startswith("Old wording")]
+    assert (len(old), {row.generated_at for row in old}) == (len(WORKED), {FETCHED})
 
 
 async def test_incomplete_data_stores_nothing(

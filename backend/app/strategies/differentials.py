@@ -115,7 +115,10 @@ def _flags(player: PlayerFacts, tough_run_fdr: Decimal) -> Iterator[Differential
 
 
 def _summary(facts: DifferentialsFacts) -> str:
-    text = f"Differentials you own (selected_by_percent at most {facts.threshold}): {facts.count}."
+    text = (
+        f"Differentials you own (owned by at most {facts.threshold}% of all managers): "
+        f"{facts.count}."
+    )
     if facts.players:
         window = f"next-{facts.next_window_gameweeks} average FDR"
         rows = "; ".join(

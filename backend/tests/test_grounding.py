@@ -32,6 +32,7 @@ HAALAND = "/squad/players/411"
 RAYA = "/squad/players/1"
 PEDRO = "/squad/players/165"
 TARKOWSKI = "/squad/players/229"
+TARKOWSKI_FORM = f"{TARKOWSKI}/form"
 TAVERNIER = "/squad/players/68"
 TEMPLATE = "/strategies/template"
 FORM = f"{HAALAND}/form"
@@ -236,7 +237,7 @@ def test_worked_payload_is_the_report_example_with_its_exclusions() -> None:
     assert (PAYLOAD["gameweek"], PAYLOAD["squad_as_of_gameweek"]) == (13, 12)
 
 
-@pytest.mark.parametrize(("payload", "size"), [(PAYLOAD, 17_129), (STRATEGY_PAYLOAD, 10_265)])
+@pytest.mark.parametrize(("payload", "size"), [(PAYLOAD, 17_129), (STRATEGY_PAYLOAD, 10_271)])
 def test_payload_has_the_size_the_design_states(payload: Json, size: int) -> None:
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     assert len(text) == size
@@ -1078,6 +1079,130 @@ def test_r9_chip_name_is_backed_by_a_strategy_leaf() -> None:
     assert check_captaincy(specific("Bench Boost can wait past GW13.", name), payload) == []
     wrong = check_captaincy(specific("Free Hit can wait past GW13.", name), payload)
     assert wrong == [("R9", "free hit")]
+
+
+CAPTAINCY_SUMMARY = "/strategies/captaincy/verdict/summary"
+LABEL = ", whatever FPL's expected points say."  # rule R8: this verdict brings an `ep_next`
+
+
+def captain_out(reason: str, words: str) -> Json:
+    """The captaincy example when Haaland is not an option, and Tarkowski, who is fit here."""
+    facts = "/strategies/captaincy/facts/captain"
+    payload = edited(captaincy_payload(), f"{facts}/ineligible_reason", reason)
+    verdict = payload["strategies"]["captaincy"]["verdict"]
+    verdict["summary"] = f"Your GW12 captain Haaland is not a captain option ({words})."
+    verdict["fact_refs"].append(f"{facts}/ineligible_reason")
+    tarkowski = {"element_id": 229, "form": "1.0", "status": "a", "squad_slot": 2}
+    payload["squad"]["players"]["229"] = tarkowski
+    return payload
+
+
+@pytest.mark.parametrize(
+    ("reason", "words", "claim"),
+    [
+        ("status_i", "injured", "injured"),
+        ("status_s", "suspended", "suspended"),
+        ("status_u", "unavailable", "unavailable"),
+        ("bench", "on your bench", "bench"),
+    ],
+)
+def test_r9_why_the_captain_is_out_is_about_the_captain(
+    reason: str, words: str, claim: str
+) -> None:
+    payload = captain_out(reason, words)
+    repeated = f"Your GW12 captain Haaland is not a captain option ({words}){LABEL}"
+    assert check_captaincy(specific(repeated, CAPTAINCY_SUMMARY), payload) == []
+    other = specific(
+        f"Tarkowski is {words}, with form 1.0{LABEL}", CAPTAINCY_SUMMARY, TARKOWSKI_FORM
+    )
+    assert check_captaincy(other, payload) == [("R9", claim)]
+
+
+@pytest.mark.parametrize(
+    ("reason", "words"),
+    [
+        ("status_n", "not in their team\u2019s squad list"),
+        ("blank", "without a fixture in gameweek 13"),
+    ],
+)
+def test_the_other_reasons_may_be_repeated(reason: str, words: str) -> None:
+    payload = captain_out(reason, words)
+    repeated = f"Your GW12 captain Haaland is not a captain option ({words}){LABEL}"
+    assert check_captaincy(specific(repeated, CAPTAINCY_SUMMARY), payload) == []
+
+
+def test_r9_a_reason_backs_its_own_word_only() -> None:
+    payload = captain_out("status_i", "injured")
+    wrong = specific(f"Haaland is suspended for GW13{LABEL}", CAPTAINCY_SUMMARY)
+    assert check_captaincy(wrong, payload) == [("R9", "suspended")]
+
+
+def chips_payload() -> Json:
+    """The chips worked example of the strategies design, and Haaland, who is not my captain."""
+    facts = "/strategies/chips/facts"
+    names = ["3xc", "bboost", "freehit", "wildcard"]
+    refs = ["chips_count", *(f"chips_available/{index}/name" for index in range(len(names)))]
+    return {
+        "gameweek": 13,
+        "squad": {"players": {"411": {"element_id": 411, "form": "3.8", "is_captain": False}}},
+        "strategies": {
+            "chips": {
+                "facts": {
+                    "chips_count": len(names),
+                    "chips_available": [{"name": name} for name in names],
+                },
+                "verdict": {
+                    "strategy_id": "chips",
+                    "outcome": "on_track",
+                    "summary": "You have 4 chips available: Triple captain, Bench boost, "
+                    "Free hit, Wildcard.",
+                    "fact_refs": [f"{facts}/{ref}" for ref in refs],
+                },
+            }
+        },
+    }
+
+
+def check_chips(sentence: Json, payload: Json | None = None) -> Found:
+    output = good_strategy() | {"strategy_id": "chips", "application": [sentence] * 2}
+    violations = validate(output, payload or chips_payload(), CATALOGUE, "strategy", "chips")
+    return [(v.rule, token(v)) for v in violations if v.sentence_index == 2]
+
+
+CHIPS_SUMMARY = "/strategies/chips/verdict/summary"
+
+
+def test_a_chips_verdict_may_be_repeated_word_for_word() -> None:
+    text = chips_payload()["strategies"]["chips"]["verdict"]["summary"]
+    assert check_chips(specific(text, CHIPS_SUMMARY)) == []
+    three = specific("You have 3 chips available.", CHIPS_SUMMARY)
+    assert check_chips(three) == [("R6", "3")]
+
+
+def test_a_chip_name_in_a_verdict_needs_its_own_code() -> None:
+    """The words of the summary do not back a chip; the cited code does."""
+    names = "/strategies/chips/facts/chips_available/0/name"
+    payload = edited(chips_payload(), names, "wildcard")
+    sentence = specific("Triple captain is 1 of your 4 chips.", CHIPS_SUMMARY)
+    assert ("R9", "triple captain") in check_chips(sentence, payload)
+
+
+def test_r9_a_chip_name_in_cited_text_does_not_back_the_captain() -> None:
+    """The Triple captain of the chips verdict says nothing about who wears the armband."""
+    captain = specific("Haaland is your captain, with form 3.8.", CHIPS_SUMMARY, FORM)
+    assert check_chips(captain) == [("R9", "captain")]
+
+
+def test_a_template_verdict_may_be_repeated_with_its_threshold() -> None:
+    summary = f"{TEMPLATE}/verdict/summary"
+    for threshold, found in (("25.0", []), ("25", []), ("30.0", [("R6", "30.0%")])):
+        output = good_strategy()
+        output["application"][0] = specific(
+            f"You own 7 of the 15 template players (owned by at least {threshold}% of all "
+            "managers).",
+            summary,
+        )
+        assert [(v.rule, token(v)) for v in check_strategy(output)] == found
 
 
 def test_r9_direction_must_match_the_sign() -> None:

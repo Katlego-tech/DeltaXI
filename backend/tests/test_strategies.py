@@ -50,8 +50,8 @@ from app.strategies import (
     get_strategy,
     run_all,
 )
-from app.strategies._common import fdr_values
-from app.strategies.captaincy import CaptaincyFacts
+from app.strategies._common import CHIP_NAMES, INELIGIBLE_REASONS, fdr_values
+from app.strategies.captaincy import CaptaincyFacts, IneligibleReason
 from app.strategies.chips import ChipsFacts
 from app.strategies.differentials import DifferentialsFacts
 from app.strategies.fixture_swings import FixtureSwingsFacts
@@ -224,12 +224,41 @@ def resolve(document: Any, pointer: str) -> Any:
     return document
 
 
+# A chip is named as the web names it. These are the design's words, not the tested code's.
+CHIP_WORDS = {
+    "wildcard": "Wildcard",
+    "freehit": "Free hit",
+    "bboost": "Bench boost",
+    "3xc": "Triple captain",
+}
+# Why my captain is not an option, as the web says it. A blank gameweek is named.
+REASON_WORDS = {
+    "bench": "on your bench",
+    "status_i": "injured",
+    "status_s": "suspended",
+    "status_u": "unavailable",
+    "status_n": "not in their team\u2019s squad list",
+    "blank": f"without a fixture in gameweek {GW}",
+}
+# Any snake_case name, the raw chip codes, and what the refresh job calls its work.
+INTERNAL_WORDS = re.compile(r"\b(?:[^\W_]+(?:_[^\W_]+)+|3xc|bboost|freehit|wildcard|ingest\w*)\b")
+
+
 def check_pointers(facts: StrategyFacts, verdict: Verdict) -> None:
-    """Every pointer resolves, and the summary's numbers and names are all behind one."""
+    """Every pointer resolves, and the summary's numbers and names are all behind one.
+
+    A chip's display name is accepted only as the mapped form of its cited `name` leaf, and the
+    words of a reason only as that of the cited `ineligible_reason`.
+    """
+    assert not INTERNAL_WORDS.findall(verdict.summary), verdict.summary
     document = dump(facts)
     leaves: set[str] = set()
     for pointer in verdict.fact_refs:
         value = resolve(document, pointer)
+        if re.fullmatch(r"/chips_available/\d+/name", pointer):
+            value = CHIP_WORDS[value]
+        elif pointer == "/captain/ineligible_reason" and value is not None:
+            value = REASON_WORDS[value]
         leaves |= {str(leaf) for leaf in (value if isinstance(value, list) else [value])}
     assert len(verdict.fact_refs) == len(set(verdict.fact_refs))
 
@@ -238,6 +267,8 @@ def check_pointers(facts: StrategyFacts, verdict: Verdict) -> None:
         text = text.replace(name, "")
     numbers = re.findall(r"(?<!\w)-?\d+(?:\.\d+)?", text)
     assert set(numbers) <= leaves, verdict.summary
+    mapped = [*CHIP_WORDS.values(), *REASON_WORDS.values()]
+    assert not [words for words in mapped if words in text], verdict.summary
     words = set(re.findall(r"[\w.'-]+", text))
     assert not words & {row[1] for row in REFERENCE["players"] if len(row[1]) > 3}
 
@@ -296,7 +327,7 @@ TEMPLATE_FACTS = {
 TEMPLATE_VERDICT = {
     "strategy_id": "template",
     "outcome": "consider_action",
-    "summary": "You own 7 of the 15 template players (selected_by_percent at least 25.0). "
+    "summary": "You own 7 of the 15 template players (owned by at least 25.0% of all managers). "
     "You lack 8: Groß (49.9%), Calafiori (47.7%), N.Jackson (37.1%), Isak (29.6%), "
     "Evanilson (29.2%), Cherki (28.6%), Gabriel (27.1%), Konsa (25.1%).",
     "fact_refs": refs(
@@ -337,15 +368,15 @@ def test_a_template_threshold_change_flips_the_verdict() -> None:
     assert (facts.pool_size, facts.owned_count, facts.lacking_count) == (12, 5, 7)
     assert verdict.outcome == VerdictOutcome.consider_action
     assert verdict.summary == (
-        "You own 5 of the 12 template players (selected_by_percent at least 26.0). You lack 7: "
-        "Groß (49.9%), Calafiori (47.7%), N.Jackson (37.1%), Isak (29.6%), Evanilson (29.2%), "
-        "Cherki (28.6%), Gabriel (27.1%)."
+        "You own 5 of the 12 template players (owned by at least 26.0% of all managers). "
+        "You lack 7: Groß (49.9%), Calafiori (47.7%), N.Jackson (37.1%), Isak (29.6%), "
+        "Evanilson (29.2%), Cherki (28.6%), Gabriel (27.1%)."
     )
 
     _, verdict = judge("template", context(thresholds=thresholds(template_ownership_pct="60.0")))
     assert verdict.outcome == VerdictOutcome.on_track
     assert verdict.summary == (
-        "You own all 1 template players (selected_by_percent at least 60.0)."
+        "You own all 1 template players (owned by at least 60.0% of all managers)."
     )
 
 
@@ -353,7 +384,10 @@ def test_an_empty_template_pool_is_on_track() -> None:
     facts, verdict = judge("template", context(thresholds=thresholds(template_ownership_pct="99")))
     assert (facts.pool_size, facts.threshold) == (0, "99.0")
     assert verdict.outcome == VerdictOutcome.on_track
-    assert verdict.summary == "You own all 0 template players (selected_by_percent at least 99.0)."
+    assert (
+        verdict.summary
+        == "You own all 0 template players (owned by at least 99.0% of all managers)."
+    )
 
 
 @pytest.mark.parametrize(
@@ -563,7 +597,7 @@ DIFFERENTIALS_FACTS = {
 DIFFERENTIALS_VERDICT = {
     "strategy_id": "differentials",
     "outcome": "on_track",
-    "summary": "Differentials you own (selected_by_percent at most 5.0): 4. "
+    "summary": "Differentials you own (owned by at most 5.0% of all managers): 4. "
     "Alysson (0.9%, form 7.0, next-5 average FDR 2.80); "
     "Rudoni (2.1%, form 5.8, next-5 average FDR 3.20); "
     "Branthwaite (2.2%, form 4.5, next-5 average FDR 2.60); "
@@ -600,7 +634,7 @@ def test_differential_threshold_changes() -> None:
     _, verdict = judge("differentials", context(thresholds=narrower))
     assert verdict.outcome == VerdictOutcome.on_track
     assert verdict.summary == (
-        "Differentials you own (selected_by_percent at most 2.5): 3. "
+        "Differentials you own (owned by at most 2.5% of all managers): 3. "
         "Alysson (0.9%, form 7.0, next-5 average FDR 2.80); "
         "Rudoni (2.1%, form 5.8, next-5 average FDR 3.20); "
         "Branthwaite (2.2%, form 4.5, next-5 average FDR 2.60)."
@@ -627,7 +661,7 @@ def test_owning_no_differentials_is_on_track() -> None:
     facts, verdict = judge("differentials", ctx)
     assert facts.players == []
     assert verdict.outcome == VerdictOutcome.on_track
-    assert verdict.summary == "Differentials you own (selected_by_percent at most 0.5): 0."
+    assert verdict.summary == "Differentials you own (owned by at most 0.5% of all managers): 0."
 
 
 @pytest.mark.parametrize(
@@ -990,9 +1024,28 @@ def test_a_captain_who_is_not_an_option(change: dict[str, Any], reason: str) -> 
     assert facts.options_count == 10
     assert verdict.outcome == VerdictOutcome.consider_action
     assert verdict.summary == (
-        f"Your GW12 captain Haaland is not a captain option ({reason}). "
+        f"Your GW12 captain Haaland is not a captain option ({REASON_WORDS[reason]}). "
         "Top option: Alysson (7.0 expected points, selected by 0.9%)."
     )
+
+
+def test_reasons_are_worded_as_on_the_web() -> None:
+    source = Path(__file__).parents[2] / "frontend/src/components/strategies/captaincy-facts.tsx"
+    _, body = source.read_text("utf-8").split("function reasonOf(")
+    cases = re.findall(r'case "(\w+)":\s+return ["`]([^"`]+)["`];', body)
+    on_the_web = {reason: words.replace("${gameweek}", "{gameweek}") for reason, words in cases}
+    assert on_the_web == INELIGIBLE_REASONS
+    assert set(INELIGIBLE_REASONS) == set(IneligibleReason)
+    named = {reason: words.format(gameweek=GW) for reason, words in INELIGIBLE_REASONS.items()}
+    assert named == REASON_WORDS
+
+
+def test_the_leaf_check_wants_the_cited_reason_and_no_code() -> None:
+    facts, verdict = judge("captaincy", context(squad=squad({HAALAND: {"status": "i"}})))
+    for wrong in ("suspended", "status_i"):
+        summary = verdict.summary.replace("injured", wrong)
+        with pytest.raises(AssertionError):
+            check_pointers(facts, verdict.model_copy(update={"summary": summary}))
 
 
 def test_a_doubtful_captain_stays_an_option() -> None:
@@ -1098,7 +1151,7 @@ CHIPS_FACTS = {
 CHIPS_VERDICT = {
     "strategy_id": "chips",
     "outcome": "on_track",
-    "summary": "You have 4 chips available: 3xc, bboost, freehit, wildcard. "
+    "summary": "You have 4 chips available: Triple captain, Bench boost, Free hit, Wildcard. "
     "No blank or double gameweek is scheduled up to gameweek 19.",
     "fact_refs": [
         "/chips_count",
@@ -1124,7 +1177,7 @@ def test_a_played_chip_is_gone() -> None:
     facts, verdict = judge("chips", context(chip_plays=[played(ChipName.bboost, 10)]))
     assert facts.chips_count == 3
     assert verdict.summary == (
-        "You have 3 chips available: 3xc, freehit, wildcard. "
+        "You have 3 chips available: Triple captain, Free hit, Wildcard. "
         "No blank or double gameweek is scheduled up to gameweek 19."
     )
 
@@ -1159,6 +1212,35 @@ def test_no_chips_is_not_applicable() -> None:
     }
 
 
+def test_one_chip_is_a_chip() -> None:
+    plays = [played(name, 5) for name in ChipName if name != ChipName.triple_captain]
+    facts, verdict = judge("chips", context(chip_plays=plays))
+    assert facts.chips_count == 1
+    assert verdict.summary == (
+        "You have 1 chip available: Triple captain. "
+        "No blank or double gameweek is scheduled up to gameweek 19."
+    )
+
+
+def test_chips_are_named_as_on_the_web() -> None:
+    words = Path(__file__).parents[2] / "frontend/src/lib/words.ts"
+    [record] = re.findall(
+        r"export const CHIPS\b[^{]*\{(.*?)\}", words.read_text("utf-8"), re.DOTALL
+    )
+    on_the_web = dict(re.findall(r'"?(\w+)"?: "([^"]+)"', record))
+    assert {chip.value: name for chip, name in CHIP_NAMES.items()} == on_the_web == CHIP_WORDS
+    assert set(CHIP_NAMES) == set(ChipName)
+
+
+def test_the_leaf_check_wants_the_cited_chip_and_no_code() -> None:
+    """The check itself: another chip's name, or a raw code, is not behind the cited leaves."""
+    facts, verdict = judge("chips", context(chip_plays=[played(ChipName.bboost, 10)]))
+    for wrong in ("Bench boost", "freehit"):
+        summary = verdict.summary.replace("Free hit", wrong)
+        with pytest.raises(AssertionError):
+            check_pointers(facts, verdict.model_copy(update={"summary": summary}))
+
+
 @pytest.mark.parametrize(("stop", "expires"), [(13, True), (14, False)])
 def test_an_expiring_chip_is_worth_acting_on(stop: int, expires: bool) -> None:
     """Constructed: the bench boost window is cut short."""
@@ -1169,9 +1251,9 @@ def test_an_expiring_chip_is_worth_acting_on(stop: int, expires: bool) -> None:
     assert (first.name, first.gameweeks_left) == (ChipName.bboost, stop - 12)
     assert first.expires_this_gameweek is expires
     assert verdict.outcome == ("consider_action" if expires else "on_track")
-    ending = " bboost expires after gameweek 13." if expires else ""
+    ending = " Bench boost expires after gameweek 13." if expires else ""
     assert verdict.summary == (
-        "You have 4 chips available: bboost, 3xc, freehit, wildcard. "
+        "You have 4 chips available: Bench boost, Triple captain, Free hit, Wildcard. "
         f"No blank or double gameweek is scheduled up to gameweek 19.{ending}"
     )
     assert ("/chips_available/0/window_stop_gameweek" in verdict.fact_refs) is expires
@@ -1194,7 +1276,7 @@ def test_blank_and_double_gameweeks() -> None:
     assert facts.unscheduled_fixture_count == 0
     assert verdict.outcome == VerdictOutcome.consider_action
     assert verdict.summary == (
-        "You have 4 chips available: 3xc, bboost, freehit, wildcard. "
+        "You have 4 chips available: Triple captain, Bench boost, Free hit, Wildcard. "
         "Blank gameweek 14: ARS, TOT (3 of your players). "
         "Double gameweek 16: ARS, TOT (3 of your players)."
     )
@@ -1235,7 +1317,8 @@ NEEDS_LEAGUE_FACTS = {"strategy_id": "minileague", **HEADER, "missing": ["league
 NEEDS_LEAGUE_VERDICT = {
     "strategy_id": "minileague",
     "outcome": "needs_league_data",
-    "summary": "Mini-league tactics needs league data: no private league has been ingested yet.",
+    "summary": "Mini-league tactics needs league data: none of your private leagues has been "
+    "analysed yet.",
     "fact_refs": ["/missing/0"],
 }
 WORKED: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
@@ -1283,6 +1366,7 @@ def test_run_all_reproduces_every_worked_example_and_its_hash() -> None:
     drafts = run_all(context())
     assert [(d.strategy_id, dump(d.facts), dump(d.verdict)) for d in drafts] == WORKED
     for draft, (_, facts, verdict) in zip(drafts, WORKED, strict=True):
+        check_pointers(draft.facts, draft.verdict)
         assert draft.facts_hash == expected_hash(facts, verdict)
         assert draft.league_id is None
 

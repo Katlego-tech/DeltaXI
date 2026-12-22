@@ -21,7 +21,7 @@
   "verdict": {
     "strategy_id": "minileague",
     "outcome": "needs_league_data",
-    "summary": "Mini-league tactics needs league data: no private league has been ingested yet.",
+    "summary": "Mini-league tactics needs league data: none of your private leagues has been analysed yet.",
     "fact_refs": [
       "/missing/0"
     ]

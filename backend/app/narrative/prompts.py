@@ -11,7 +11,7 @@ from typing import Any
 
 from app.narrative.grounding import GroundingViolation
 
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "2"
 MAX_PROBLEMS_SHOWN = 10
 
 SYSTEM_PROMPT = (

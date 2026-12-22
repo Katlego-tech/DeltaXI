@@ -8,7 +8,7 @@
   "strategy_id": "differentials",
   "title": "Differentials",
   "league": null,
-  "facts_hash": "c11467954277ade2f57db202add017e4746d738b155b05635085e77951ede481",
+  "facts_hash": "02cd82d539bb3eee65e9ea1fff43b4082eadbdcc5492052e68b2e2d83c08bac2",
   "squad_facts_hash": "53ff20d062f424062720abfba419cc555eeab0836e154b83fa3b5a6fb60fc8e0",
   "facts": {
     "strategy_id": "differentials",
@@ -268,7 +268,7 @@
   "verdict": {
     "strategy_id": "differentials",
     "outcome": "on_track",
-    "summary": "Differentials you own (selected_by_percent at most 5.0): 4. Alysson (0.9%, form 7.0, next-5 average FDR 2.80); Rudoni (2.1%, form 5.8, next-5 average FDR 3.20); Branthwaite (2.2%, form 4.5, next-5 average FDR 2.60); Robertson (2.8%, form 5.5, next-5 average FDR 3.00).",
+    "summary": "Differentials you own (owned by at most 5.0% of all managers): 4. Alysson (0.9%, form 7.0, next-5 average FDR 2.80); Rudoni (2.1%, form 5.8, next-5 average FDR 3.20); Branthwaite (2.2%, form 4.5, next-5 average FDR 2.60); Robertson (2.8%, form 5.5, next-5 average FDR 3.00).",
     "fact_refs": [
       "/threshold",
       "/count",
