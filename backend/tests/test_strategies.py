@@ -50,8 +50,8 @@ from app.strategies import (
     get_strategy,
     run_all,
 )
-from app.strategies._common import CHIP_NAMES, fdr_values
-from app.strategies.captaincy import CaptaincyFacts
+from app.strategies._common import CHIP_NAMES, INELIGIBLE_REASONS, fdr_values
+from app.strategies.captaincy import CaptaincyFacts, IneligibleReason
 from app.strategies.chips import ChipsFacts
 from app.strategies.differentials import DifferentialsFacts
 from app.strategies.fixture_swings import FixtureSwingsFacts
@@ -231,34 +231,34 @@ CHIP_WORDS = {
     "bboost": "Bench boost",
     "3xc": "Triple captain",
 }
+# Why my captain is not an option, as the web says it. A blank gameweek is named.
+REASON_WORDS = {
+    "bench": "on your bench",
+    "status_i": "injured",
+    "status_s": "suspended",
+    "status_u": "unavailable",
+    "status_n": "not in their team\u2019s squad list",
+    "blank": f"without a fixture in gameweek {GW}",
+}
 # Any snake_case name, the raw chip codes, and what the refresh job calls its work.
 INTERNAL_WORDS = re.compile(r"\b(?:[^\W_]+(?:_[^\W_]+)+|3xc|bboost|freehit|wildcard|ingest\w*)\b")
-
-
-def internal_words(facts: StrategyFacts, verdict: Verdict) -> list[str]:
-    """The internal names a summary shows.
-
-    One is known and left out: the design's captaincy template prints `captain.ineligible_reason`
-    as it is, so a captain who is injured reads "(status_i)".
-    """
-    text = verdict.summary
-    if isinstance(facts, CaptaincyFacts) and facts.captain.ineligible_reason:
-        text = text.replace(f"({facts.captain.ineligible_reason})", "", 1)
-    return INTERNAL_WORDS.findall(text)
 
 
 def check_pointers(facts: StrategyFacts, verdict: Verdict) -> None:
     """Every pointer resolves, and the summary's numbers and names are all behind one.
 
-    A chip's display name is accepted only as the mapped form of its cited `name` leaf.
+    A chip's display name is accepted only as the mapped form of its cited `name` leaf, and the
+    words of a reason only as that of the cited `ineligible_reason`.
     """
-    assert internal_words(facts, verdict) == [], verdict.summary
+    assert not INTERNAL_WORDS.findall(verdict.summary), verdict.summary
     document = dump(facts)
     leaves: set[str] = set()
     for pointer in verdict.fact_refs:
         value = resolve(document, pointer)
         if re.fullmatch(r"/chips_available/\d+/name", pointer):
             value = CHIP_WORDS[value]
+        elif pointer == "/captain/ineligible_reason" and value is not None:
+            value = REASON_WORDS[value]
         leaves |= {str(leaf) for leaf in (value if isinstance(value, list) else [value])}
     assert len(verdict.fact_refs) == len(set(verdict.fact_refs))
 
@@ -267,7 +267,8 @@ def check_pointers(facts: StrategyFacts, verdict: Verdict) -> None:
         text = text.replace(name, "")
     numbers = re.findall(r"(?<!\w)-?\d+(?:\.\d+)?", text)
     assert set(numbers) <= leaves, verdict.summary
-    assert not [name for name in CHIP_WORDS.values() if name in text], verdict.summary
+    mapped = [*CHIP_WORDS.values(), *REASON_WORDS.values()]
+    assert not [words for words in mapped if words in text], verdict.summary
     words = set(re.findall(r"[\w.'-]+", text))
     assert not words & {row[1] for row in REFERENCE["players"] if len(row[1]) > 3}
 
@@ -1023,9 +1024,28 @@ def test_a_captain_who_is_not_an_option(change: dict[str, Any], reason: str) -> 
     assert facts.options_count == 10
     assert verdict.outcome == VerdictOutcome.consider_action
     assert verdict.summary == (
-        f"Your GW12 captain Haaland is not a captain option ({reason}). "
+        f"Your GW12 captain Haaland is not a captain option ({REASON_WORDS[reason]}). "
         "Top option: Alysson (7.0 expected points, selected by 0.9%)."
     )
+
+
+def test_reasons_are_worded_as_on_the_web() -> None:
+    source = Path(__file__).parents[2] / "frontend/src/components/strategies/captaincy-facts.tsx"
+    _, body = source.read_text("utf-8").split("function reasonOf(")
+    cases = re.findall(r'case "(\w+)":\s+return ["`]([^"`]+)["`];', body)
+    on_the_web = {reason: words.replace("${gameweek}", "{gameweek}") for reason, words in cases}
+    assert on_the_web == INELIGIBLE_REASONS
+    assert set(INELIGIBLE_REASONS) == set(IneligibleReason)
+    named = {reason: words.format(gameweek=GW) for reason, words in INELIGIBLE_REASONS.items()}
+    assert named == REASON_WORDS
+
+
+def test_the_leaf_check_wants_the_cited_reason_and_no_code() -> None:
+    facts, verdict = judge("captaincy", context(squad=squad({HAALAND: {"status": "i"}})))
+    for wrong in ("suspended", "status_i"):
+        summary = verdict.summary.replace("injured", wrong)
+        with pytest.raises(AssertionError):
+            check_pointers(facts, verdict.model_copy(update={"summary": summary}))
 
 
 def test_a_doubtful_captain_stays_an_option() -> None:

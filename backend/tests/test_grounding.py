@@ -32,6 +32,7 @@ HAALAND = "/squad/players/411"
 RAYA = "/squad/players/1"
 PEDRO = "/squad/players/165"
 TARKOWSKI = "/squad/players/229"
+TARKOWSKI_FORM = f"{TARKOWSKI}/form"
 TAVERNIER = "/squad/players/68"
 TEMPLATE = "/strategies/template"
 FORM = f"{HAALAND}/form"
@@ -1078,6 +1079,62 @@ def test_r9_chip_name_is_backed_by_a_strategy_leaf() -> None:
     assert check_captaincy(specific("Bench Boost can wait past GW13.", name), payload) == []
     wrong = check_captaincy(specific("Free Hit can wait past GW13.", name), payload)
     assert wrong == [("R9", "free hit")]
+
+
+CAPTAINCY_SUMMARY = "/strategies/captaincy/verdict/summary"
+LABEL = ", whatever FPL's expected points say."  # rule R8: this verdict brings an `ep_next`
+
+
+def captain_out(reason: str, words: str) -> Json:
+    """The captaincy example when Haaland is not an option, and Tarkowski, who is fit here."""
+    facts = "/strategies/captaincy/facts/captain"
+    payload = edited(captaincy_payload(), f"{facts}/ineligible_reason", reason)
+    verdict = payload["strategies"]["captaincy"]["verdict"]
+    verdict["summary"] = f"Your GW12 captain Haaland is not a captain option ({words})."
+    verdict["fact_refs"].append(f"{facts}/ineligible_reason")
+    tarkowski = {"element_id": 229, "form": "1.0", "status": "a", "squad_slot": 2}
+    payload["squad"]["players"]["229"] = tarkowski
+    return payload
+
+
+@pytest.mark.parametrize(
+    ("reason", "words", "claim"),
+    [
+        ("status_i", "injured", "injured"),
+        ("status_s", "suspended", "suspended"),
+        ("status_u", "unavailable", "unavailable"),
+        ("bench", "on your bench", "bench"),
+    ],
+)
+def test_r9_why_the_captain_is_out_is_about_the_captain(
+    reason: str, words: str, claim: str
+) -> None:
+    payload = captain_out(reason, words)
+    repeated = f"Your GW12 captain Haaland is not a captain option ({words}){LABEL}"
+    assert check_captaincy(specific(repeated, CAPTAINCY_SUMMARY), payload) == []
+    other = specific(
+        f"Tarkowski is {words}, with form 1.0{LABEL}", CAPTAINCY_SUMMARY, TARKOWSKI_FORM
+    )
+    assert check_captaincy(other, payload) == [("R9", claim)]
+
+
+@pytest.mark.parametrize(
+    ("reason", "words"),
+    [
+        ("status_n", "not in their team\u2019s squad list"),
+        ("blank", "without a fixture in gameweek 13"),
+    ],
+)
+def test_the_other_reasons_may_be_repeated(reason: str, words: str) -> None:
+    payload = captain_out(reason, words)
+    repeated = f"Your GW12 captain Haaland is not a captain option ({words}){LABEL}"
+    assert check_captaincy(specific(repeated, CAPTAINCY_SUMMARY), payload) == []
+
+
+def test_r9_a_reason_backs_its_own_word_only() -> None:
+    payload = captain_out("status_i", "injured")
+    wrong = specific(f"Haaland is suspended for GW13{LABEL}", CAPTAINCY_SUMMARY)
+    assert check_captaincy(wrong, payload) == [("R9", "suspended")]
 
 
 def chips_payload() -> Json:
