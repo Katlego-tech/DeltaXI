@@ -23,6 +23,7 @@ import swings from "./fixtures/strategy_detail_fixture_swings.json";
 import needsLeague from "./fixtures/strategy_detail_minileague.json";
 import league9001 from "./fixtures/strategy_detail_minileague_league_9001.json";
 import template from "./fixtures/strategy_detail_template.json";
+import { leaguesExample } from "./leagues";
 import { mockApi, renderWithQueries } from "./render";
 
 type DetailOf<Facts> = StrategyDetailResponse & { facts: Facts };
@@ -81,6 +82,18 @@ export const listWithLeagues: StrategyListResponse = {
   ],
 };
 
+/** INVENTED: the league list, with the names of leagues 9001 to 9003. */
+export const leagueNames = {
+  body: {
+    ...leaguesExample,
+    leagues: [9001, 9002, 9003].map((league_id) => ({
+      ...leaguesExample.leagues[0]!,
+      league_id,
+      name: `Invented league ${league_id}`,
+    })),
+  },
+};
+
 type Reply = Parameters<typeof mockApi>[0][string];
 
 export function openStrategies(reply: Reply = { body: listExample }) {
@@ -94,14 +107,19 @@ export async function showStrategies(body: StrategyListResponse = listExample) {
   return opened;
 }
 
-export function openStrategy(reply: Reply = { body: captaincyExample }, id = "captaincy", leagueId: string | null = null) {
-  const replies = { [`/strategies/${encodeURIComponent(id)}`]: reply };
+export function openStrategy(
+  reply: Reply = { body: captaincyExample },
+  id = "captaincy",
+  leagueId: string | null = null,
+  leagues: Reply = "unreachable",
+) {
+  const replies = { [`/strategies/${encodeURIComponent(id)}`]: reply, "/leagues": leagues };
   const fetchMock = mockApi(replies);
   return { ...renderWithQueries(<StrategyScreen id={id} leagueId={leagueId} />), fetchMock, replies };
 }
 
-export async function showStrategy(body: StrategyDetailResponse = captaincyExample) {
-  const opened = openStrategy({ body }, body.strategy_id, body.league && String(body.league.league_id));
+export async function showStrategy(body: StrategyDetailResponse = captaincyExample, leagues?: Reply) {
+  const opened = openStrategy({ body }, body.strategy_id, body.league && String(body.league.league_id), leagues);
   await opened.findByRole("heading", { level: 1, name: new RegExp(`^${body.title}.*, gameweek ${body.gameweek}$`) });
   return opened;
 }

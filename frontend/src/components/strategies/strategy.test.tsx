@@ -9,6 +9,7 @@ import {
   chipsExample,
   differentialsExample,
   leagueExample,
+  leagueNames,
   needsLeagueExample,
   openStrategy,
   partial9002,
@@ -175,26 +176,52 @@ describe("captaincy", () => {
     ).toBeVisible();
   });
 
-  it("has a column for each league, which says when the league is partial", async () => {
-    // INVENTED league figures.
-    const league = (league_id: number, league_status: "complete" | "partial", ml_eo_pct: string) => ({
-      league_id, league_status, ml_own_pct: "50.00", ml_eo_pct,
-    });
-    await showStrategy(
-      withFacts(captaincyExample, {
-        options: options.map((option) => ({
-          ...option,
-          leagues: [league(9001, "complete", "150.00"), league(9002, "partial", "33.33")],
+  // INVENTED league figures.
+  const withLeagues = (...statuses: ("complete" | "partial")[]) =>
+    withFacts(captaincyExample, {
+      options: options.map((option) => ({
+        ...option,
+        leagues: statuses.map((league_status, i) => ({
+          league_id: 9001 + i, league_status, ml_own_pct: "50.00", ml_eo_pct: `${i}5.00`,
         })),
-      }),
-    );
-    expect(headersOf(OPTIONS).slice(7)).toEqual(["League 9001 ML-EO", "League 9002 ML-EO, partial"]);
+      })),
+    });
+
+  it("has a column for each league under its name, which says when the league is partial", async () => {
+    await showStrategy(withLeagues("complete", "partial", "complete"), leagueNames);
+    await screen.findByRole("columnheader", { name: /^Invented league 9001/ });
+    expect(headersOf(OPTIONS).slice(7)).toEqual([
+      "Invented league 9001 ML-EO", "Invented league 9002 ML-EO, partial", "Invented league 9003 ML-EO",
+    ]);
     const cells = within(rowOf(OPTIONS, "Haaland")).getAllByRole("cell").slice(6);
     expect(cells.map((cell) => cell.textContent)).toEqual([
-      "League 9001 ML-EO150.00% 50.00% own",
-      "League 9002 ML-EO, partial33.33% 50.00% own",
+      "Invented league 9001 ML-EO05.00% 50.00% own",
+      "Invented league 9002 ML-EO, partial15.00% 50.00% own",
+      "Invented league 9003 ML-EO25.00% 50.00% own",
     ]);
     expect(screen.queryByText(/League ownership per option appears here/)).not.toBeInTheDocument();
+  });
+
+  it("marks a league's name as its id, and gives the name in full when it is cut", async () => {
+    await showStrategy(withLeagues("complete", "partial"), leagueNames);
+    const header = await screen.findByRole("columnheader", { name: /^Invented league 9002/ });
+    const name = within(header).getByTitle("Invented league 9002");
+    expect(name).toHaveTextContent(/^Invented league 9002$/);
+    expect(name.dataset.fact!.split(" ")).toEqual(
+      options.map((_, row) => `/strategies/captaincy/facts/options/${row}/leagues/1/league_id`),
+    );
+    const inRow = within(rowOf(OPTIONS, "Haaland")).getByTitle("Invented league 9002");
+    expect(inRow.dataset.fact).toMatch(/^\/strategies\/captaincy\/facts\/options\/\d+\/leagues\/1\/league_id$/);
+  });
+
+  it("goes by the ID of a league while the list of names is not there, or is without it", async () => {
+    const { unmount } = await showStrategy(withLeagues("complete"));
+    expect(headersOf(OPTIONS).slice(7)).toEqual(["League 9001 ML-EO"]);
+    unmount();
+    const four = withLeagues("complete", "complete", "complete", "complete");
+    await showStrategy(four, leagueNames);
+    await screen.findByRole("columnheader", { name: /^Invented league 9001/ });
+    expect(headersOf(OPTIONS).at(-1)).toBe("League 9004 ML-EO");
   });
 
   it.each<[CurrentCaptain["ineligible_reason"], string]>([
@@ -283,6 +310,23 @@ describe("template players", () => {
     expect(within(partial).getByRole("link", { name: "League 9002" })).toHaveAttribute("href", "/leagues/9002");
     expect(section("League 9001")).toHaveTextContent("You lack none.");
     expect(within(section("League 9001")).getByText(reads("Computed over 2 of 2 entries."))).not.toHaveClass("text-notice");
+  });
+
+  it("heads each league's list with its name, which is marked as its id", async () => {
+    // INVENTED league figures.
+    const leagues = [9001, 9002, 9003].map((league_id) => ({
+      league_id, league_status: "complete" as const, n_entries: 2, expected_entries: 2,
+      threshold: "25.0", pool_size: 4, owned_count: 4, lacking_count: 0, lacking: [],
+    }));
+    await showStrategy(withFacts(templateExample, { leagues }), leagueNames);
+    await screen.findByRole("region", { name: "Invented league 9001" });
+    for (const [i, { league_id }] of leagues.entries()) {
+      const link = within(section(`Invented league ${league_id}`)).getByRole("link", { name: `Invented league ${league_id}` });
+      expect(link).toHaveAttribute("href", `/leagues/${league_id}`);
+      expect(within(link).getByTitle(`Invented league ${league_id}`)).toHaveAttribute(
+        "data-fact", `/strategies/template/facts/leagues/${i}/league_id`,
+      );
+    }
   });
 
   it("says that league lists are still to come", async () => {
@@ -549,6 +593,11 @@ describe("the request and its other answers", () => {
     await showStrategy({ ...captaincyExample, status: "stale", stale: upstreamDown, partial: partial9002 });
     expect(screen.getByText("FPL cannot be reached.")).toBeVisible();
     expect(screen.getByText("League 9002 is incomplete.")).toBeVisible();
+  });
+
+  it("names an incomplete league in the banner once the names are there", async () => {
+    await showStrategy({ ...captaincyExample, status: "partial", partial: partial9002 }, leagueNames);
+    expect(await screen.findByText("Invented league 9002 is incomplete.")).toBeVisible();
   });
 
   it("shows eight empty rows and three bars of text while it loads", () => {

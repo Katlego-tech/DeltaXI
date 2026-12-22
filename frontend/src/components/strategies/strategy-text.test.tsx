@@ -218,7 +218,7 @@ describe("facts of every strategy", () => {
     const body = withFacts(captaincyExample, { options });
     expect(await openCiting(body, ["/options/3/leagues/0/league_id", "/options/3/leagues/0/league_status"])).toEqual([]);
     const header = screen.getByRole("columnheader", { name: /League 9002/ });
-    expect(cited().filter((element) => header.contains(element)).map((element) => element.textContent)).toEqual(["9002", "partial"]);
+    expect(cited().filter((element) => header.contains(element)).map((element) => element.textContent)).toEqual(["League 9002", "partial"]);
   });
 
   it("marks my players in a special gameweek", async () => {
