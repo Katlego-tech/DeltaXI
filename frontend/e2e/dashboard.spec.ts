@@ -53,7 +53,7 @@ function watch(page: Page) {
     const { pathname } = new URL(url);
     return pathname.startsWith("/api/v1/") ? pathname : null;
   };
-  const masked = (path: string) => path.replace(/\d+(?=\/|$)/g, "{id}");
+  const masked = (path: string) => path.replace(/\/\d+(?=\/|$)/g, "/{id}");
   page.on("pageerror", ({ name }) => problems.push(`the page threw ${name}`));
   page.on("requestfailed", (request) => {
     const path = apiPath(request.url());
