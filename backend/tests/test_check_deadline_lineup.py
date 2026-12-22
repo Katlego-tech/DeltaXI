@@ -8,7 +8,6 @@ import httpx
 import pytest
 from fake_fpl import FakeFpl, make_client, ok
 from redis.asyncio import Redis
-from scripts.check_deadline_lineup import Checked, compare, describe, open_read_only
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlmodel import col, delete, update
@@ -23,6 +22,7 @@ from app.fpl_client import USER_AGENT, EntryPicksResponse, Pick
 from app.ingest.lineup import deadline_lineup
 from app.models import Fixture, GameweekPick, IngestionRun
 from scripts import check_deadline_lineup as script
+from scripts.check_deadline_lineup import Checked, compare, describe, open_read_only
 
 SENT = FINISHED[TWO_SUBSTITUTIONS]
 AT_THE_DEADLINE = deadline_lineup(SENT, POSITIONS)  # checked by hand in test_lineup
@@ -239,7 +239,7 @@ async def test_what_cannot_be_checked_is_not_asked_for(
 
     await db.exec(delete(GameweekPick).where(col(GameweekPick.position) == 15))
     await db.commit()
-    assert "14 of 15 picks are stored" in await refused()
+    assert "not 15 players in 15 slots" in await refused()
 
 
 async def test_without_a_manager_or_a_database(
@@ -258,7 +258,7 @@ async def test_the_database_itself_refuses_a_write(
     engine = open_read_only(database_url)
     async with open_session(engine) as session:
         with pytest.raises(DBAPIError, match="read-only transaction"):
-            await session.exec(text("DELETE FROM gameweekpick"))  # type: ignore[call-overload]
+            await session.exec(text("DELETE FROM gameweekpick"))
     await engine.dispose()
 
 
