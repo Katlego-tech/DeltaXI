@@ -106,23 +106,23 @@ async def execute_run(
     session: AsyncSession,
     client: FplClient,
     run: IngestionRun,
-    work: Callable[[], Awaitable[None]],
+    work: Callable[[], Awaitable[RunStatus | None]],
     *,
     now: Callable[[], datetime],
 ) -> IngestionRun:
-    """Do `work` as `run`, and end the run as complete or failed.
+    """Do `work` as `run`, and end the run as `work` says, or as complete, or as failed.
 
-    `work` fetches first and then writes. Its rows and the run's completion are one commit, so a
-    failure leaves none of them. An `FplError` or `RunFailed` is an outcome and is recorded;
+    What `work` has not committed itself is one commit with the end of the run, so a failure leaves
+    none of it. An `FplError` or `RunFailed` is an outcome and is recorded;
     anything else is recorded and raised.
     """
     sent_before = client.requests_sent
     try:
         await move_run(session, run, RunStatus.running, now=now())
         await session.commit()
-        await work()
+        outcome = await work() or RunStatus.complete
         run.request_count = client.requests_sent - sent_before
-        await move_run(session, run, RunStatus.complete, now=now())
+        await move_run(session, run, outcome, now=now())
         await session.commit()
     except BaseException as error:
         await session.rollback()

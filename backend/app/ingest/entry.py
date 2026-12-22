@@ -3,12 +3,11 @@
 from collections.abc import Callable
 from datetime import datetime
 
-from sqlmodel import col, delete, select, update
+from sqlmodel import col, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.db import upsert
 from app.fpl_client import (
-    EntryGameweek,
     EntryHistoryResponse,
     EntryPicksResponse,
     EntryResponse,
@@ -18,10 +17,11 @@ from app.fpl_client import (
     TransferRecord,
 )
 from app.ingest import UNKNOWN_ENTRY_ERROR, GameweekNotLive
-from app.ingest.leagues import store_leagues
+from app.ingest.leagues import discover_leagues
 from app.ingest.lineup import deadline_lineup
 from app.ingest.reference import current_event
 from app.ingest.runs import RunFailed, create_run, execute_run, known_values, utc_now
+from app.ingest.squads import gameweek_row, read_positions, store_picks
 from app.models import (
     ChipName,
     ChipPlay,
@@ -30,8 +30,6 @@ from app.models import (
     Manager,
     ManagerGameweek,
     ManagerTransfer,
-    Player,
-    Position,
     RunKind,
     RunStatus,
 )
@@ -73,7 +71,7 @@ async def refresh_entry(
                 reason = f"picks for gameweek {gameweek} are not yet available from FPL"
                 raise RunFailed(reason) from error
             transfers = await client.get_entry_transfers(entry_id)
-            lineup = deadline_lineup(picks, await _positions(session, picks))
+            lineup = deadline_lineup(picks, await read_positions(session, picks))
 
         await _store_manager(session, entry, now())
         with known_values():
@@ -82,9 +80,9 @@ async def refresh_entry(
         await upsert(session, gameweeks)
         await upsert(session, chips)
         if lineup:
-            await _store_picks(session, entry_id, gameweek, lineup)
+            await store_picks(session, entry_id, gameweek, lineup)
         await upsert(session, [_transfer_row(transfer) for transfer in transfers])
-        await store_leagues(session, entry, size_cap=size_cap, now=now())
+        await discover_leagues(session, client, entry_id, entry, size_cap=size_cap, now=now())
 
     return await execute_run(session, client, run, work, now=now)
 
@@ -108,18 +106,6 @@ async def _has_squad(session: AsyncSession, entry_id: int, gameweek: int) -> boo
     return (await session.exec(pick.limit(1))).first() is not None
 
 
-async def _positions(session: AsyncSession, picks: EntryPicksResponse) -> dict[int, Position]:
-    """The playing position of every pick. A new signing may not be a stored player yet."""
-    elements = {pick.element for pick in picks.picks}
-    found = await session.exec(
-        select(Player.id, Player.position).where(col(Player.id).in_(elements))
-    )
-    positions = {element: Position(position) for element, position in found}
-    if missing := sorted(elements - positions.keys()):
-        raise RunFailed(f"players {missing} are not stored: run refresh-reference first")
-    return positions
-
-
 async def _store_manager(session: AsyncSession, entry: EntryResponse, now: datetime) -> None:
     # Only one manager can be me, so a changed entry id takes the mark from the one before.
     others = update(Manager).where(col(Manager.is_me), col(Manager.id) != entry.id)
@@ -135,33 +121,6 @@ async def _store_manager(session: AsyncSession, entry: EntryResponse, now: datet
     await upsert(session, [manager])
 
 
-async def _store_picks(
-    session: AsyncSession, entry_id: int, gameweek: int, picks: list[Pick]
-) -> None:
-    """Make the stored picks of this gameweek exactly these."""
-    elements = [pick.element for pick in picks]
-    await session.exec(
-        delete(GameweekPick).where(
-            col(GameweekPick.manager_id) == entry_id,
-            col(GameweekPick.gameweek) == gameweek,
-            col(GameweekPick.element_id).not_in(elements),
-        )
-    )
-    rows = [
-        GameweekPick(
-            manager_id=entry_id,
-            gameweek=gameweek,
-            element_id=pick.element,
-            position=pick.position,
-            multiplier=pick.multiplier,
-            is_captain=pick.is_captain,
-            is_vice_captain=pick.is_vice_captain,
-        )
-        for pick in picks
-    ]
-    await upsert(session, rows)
-
-
 def _gameweek_rows(
     entry_id: int, history: EntryHistoryResponse, picks: EntryPicksResponse | None
 ) -> list[ManagerGameweek]:
@@ -170,24 +129,7 @@ def _gameweek_rows(
     rows = {row.event: (row, chips.get(row.event)) for row in history.current}
     if picks is not None:
         rows[picks.entry_history.event] = (picks.entry_history, picks.active_chip)
-    return [_gameweek_row(entry_id, row, chip) for row, chip in rows.values()]
-
-
-def _gameweek_row(entry_id: int, row: EntryGameweek, chip: str | None) -> ManagerGameweek:
-    return ManagerGameweek(
-        manager_id=entry_id,
-        gameweek=row.event,
-        points=row.points,
-        total_points=row.total_points,
-        rank=row.rank,
-        overall_rank=row.overall_rank,
-        bank=row.bank,
-        value=row.value,
-        event_transfers=row.event_transfers,
-        event_transfers_cost=row.event_transfers_cost,
-        points_on_bench=row.points_on_bench,
-        active_chip=None if chip is None else ChipName(chip),
-    )
+    return [gameweek_row(entry_id, row, chip) for row, chip in rows.values()]
 
 
 def _chip_rows(entry_id: int, history: EntryHistoryResponse) -> list[ChipPlay]:

@@ -77,10 +77,16 @@ async def write_snapshot(redis: Redis, metrics: LeagueMetrics) -> None:
         return
     except (RedisError, OSError) as error:
         logger.warning("cannot write %s: %r", key, error)
+    await _remove_snapshot(redis, metrics.league_id, metrics.gameweek)
+
+
+async def _remove_snapshot(redis: Redis, league_id: int, gameweek: int) -> None:
+    key = _key(league_id, gameweek)
     try:
         async with asyncio.timeout(REDIS_TIMEOUT_SECONDS):
-            await redis.delete(key)
-        logger.warning("removed the outdated %s", key)
+            removed = await redis.delete(key)
+        if removed:
+            logger.warning("removed the outdated %s", key)
     except (RedisError, OSError) as error:
         logger.warning("cannot remove %s, which may be outdated: %r", key, error)
 
@@ -136,7 +142,8 @@ async def rebuild_league_snapshots(
     """Refresh the snapshots a finished league run may have changed.
 
     That is the league itself, whose standings were stored, and every other eligible league with a
-    manager whose picks were stored. A league without usable picks gets no snapshot.
+    manager whose picks were stored. A league whose metrics cannot be computed is left without a
+    snapshot, and does not stop the others.
     """
     affected = await session.exec(
         select(LeagueEntry.league_id)
@@ -156,8 +163,12 @@ async def rebuild_league_snapshots(
             metrics = await compute_metrics(session, affected_id, gameweek, computed_at)
         except (NoPicksError, MissingPicksError) as error:
             logger.info("no metrics for league %s gameweek %s: %s", affected_id, gameweek, error)
+        except ValueError as error:  # stored picks that cannot be right
+            logger.error("no metrics for league %s gameweek %s: %s", affected_id, gameweek, error)
+        else:
+            await write_snapshot(redis, metrics)
             continue
-        await write_snapshot(redis, metrics)
+        await _remove_snapshot(redis, affected_id, gameweek)
 
 
 async def read_report(session: AsyncSession, manager_id: int, gameweek: int) -> Report | None:

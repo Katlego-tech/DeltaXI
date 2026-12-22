@@ -1,24 +1,31 @@
-"""GET /leagues/{id}/...: what a private league owns and how I compare with it."""
+"""GET /leagues: every league of mine. GET /leagues/{id}/...: what a private league owns."""
 
+from collections import defaultdict
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Path, Query, Request
 from pydantic import BaseModel
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.api.squad_run import read_squad_run
 from app.db import open_session
 from app.errors import ApiError
 from app.freshness import (
     UpstreamDownDep,
     compute_stale,
     partial_info,
+    read_ingested_gameweeks,
     read_league_history,
     status_of,
 )
 from app.gameweeks import current_gameweek
+from app.ingest.leagues import skip_reason_of
 from app.metrics import (
     DifferentialRow,
     LeagueAssetMetric,
@@ -30,19 +37,35 @@ from app.metrics import (
 )
 from app.models import (
     GameweekPick,
+    IngestionRun,
     LeagueEligibility,
     LeagueEntry,
     Manager,
     MiniLeague,
     Player,
+    RunKind,
+    RunStatus,
     Team,
 )
-from app.schemas import Envelope, LeagueRef, PositionName, UtcDateTime
+from app.schemas import (
+    Envelope,
+    LeagueRef,
+    PartialInfo,
+    PartialLeague,
+    PositionName,
+    UtcDateTime,
+)
 from app.snapshots import compute_metrics, read_my_id, read_picks, read_snapshot
 
 router = APIRouter()
 
 MAX_STORED_ID = 2**31 - 1  # a larger id fits no database column, so no league has it
+
+LEAGUE_ORDER = [
+    LeagueEligibility.eligible,
+    LeagueEligibility.skipped_size,
+    LeagueEligibility.skipped_public,
+]
 
 LeagueId = Annotated[int, Path(alias="id", ge=1)]
 RequestedGameweek = Annotated[int | None, Query(alias="gw", ge=1, le=38)]
@@ -71,6 +94,33 @@ class LeagueOverviewResponse(Envelope):
     rank_threat: list[LeagueAssetOut]
 
 
+class LeagueRun(BaseModel):
+    run_id: UUID
+    status: RunStatus
+    gameweek: int | None
+    started_at: UtcDateTime
+    finished_at: UtcDateTime | None
+    failed_entry_ids: list[int]
+    error: str | None
+
+
+class LeagueItem(LeagueRef):
+    league_type: str
+    ingested_gameweek: int | None  # may be an earlier one than the response's
+    metrics_status: Literal["complete", "partial"] | None
+    n_entries: int | None
+    expected_entries: int | None
+    my_rank: int | None
+    my_total: int | None
+    last_run: LeagueRun | None  # of any status and gameweek
+
+
+class LeaguesResponse(Envelope):
+    generated_at: UtcDateTime
+    size_cap: int
+    leagues: list[LeagueItem]
+
+
 class DifferentialRowOut(DifferentialRow, PlayerLabel):
     pass
 
@@ -94,14 +144,20 @@ class DifferentialsResponse(Envelope):
     rows: list[DifferentialRowOut]
 
 
-def skip_reason_of(league: MiniLeague, size_cap: int) -> str | None:
-    match league.eligibility:
-        case LeagueEligibility.eligible:
-            return None
-        case LeagueEligibility.skipped_public:
-            return "skipped — public league"
-        case LeagueEligibility.skipped_size:
-            return f"skipped — {league.size} entries exceeds the cap of {size_cap}"
+def league_ref(league: MiniLeague, size_cap: int, *, analysed: bool) -> LeagueRef:
+    return LeagueRef(
+        league_id=league.id,
+        name=league.name,
+        eligibility=league.eligibility,
+        size=league.size,
+        size_cap=size_cap,
+        skip_reason=skip_reason_of(league, size_cap),
+        analysed=analysed,
+    )
+
+
+def in_listed_order(leagues: Iterable[MiniLeague]) -> list[MiniLeague]:
+    return sorted(leagues, key=lambda league: (LEAGUE_ORDER.index(league.eligibility), league.id))
 
 
 async def _read_analysed_league(session: AsyncSession, league_id: int, size_cap: int) -> LeagueRef:
@@ -121,15 +177,7 @@ async def _read_analysed_league(session: AsyncSession, league_id: int, size_cap:
         }
         message = f"league {league_id} is not analysed: {skip_reason}"
         raise ApiError("league_skipped", 404, message, details)
-    return LeagueRef(
-        league_id=league_id,
-        name=league.name,
-        eligibility=league.eligibility,
-        size=league.size,
-        size_cap=size_cap,
-        skip_reason=None,
-        analysed=True,
-    )
+    return league_ref(league, size_cap, analysed=True)
 
 
 def _no_league_data(league_id: int, gameweek: int) -> ApiError:
@@ -174,6 +222,117 @@ async def _read_my_slots(session: AsyncSession, gameweek: int) -> dict[int, int]
         )
     )
     return dict(rows.all())
+
+
+@dataclass(frozen=True)
+class _Standing:
+    """What is stored of one league for one gameweek."""
+
+    entries: dict[int, LeagueEntry]
+    missing: list[int]  # those without picks
+
+    @property
+    def n_entries(self) -> int:
+        return len(self.entries) - len(self.missing)
+
+
+async def _read_standings(session: AsyncSession, gameweek: int) -> dict[int, _Standing]:
+    rows = (await session.exec(select(LeagueEntry).where(LeagueEntry.gameweek == gameweek))).all()
+    with_picks = set(
+        await session.exec(
+            select(GameweekPick.manager_id).where(GameweekPick.gameweek == gameweek).distinct()
+        )
+    )
+    entries: dict[int, dict[int, LeagueEntry]] = defaultdict(dict)
+    for row in rows:
+        entries[row.league_id][row.manager_id] = row
+    return {
+        league_id: _Standing(members, sorted(members.keys() - with_picks))
+        for league_id, members in entries.items()
+    }
+
+
+async def _read_newest_runs(session: AsyncSession) -> dict[int | None, IngestionRun]:
+    """The newest run of each league, whatever its status and gameweek."""
+    league_id = col(IngestionRun.target_id)
+    newest = (
+        select(IngestionRun)
+        .ext(distinct_on(league_id))
+        .where(IngestionRun.kind == RunKind.league)
+        .order_by(league_id, col(IngestionRun.started_at).desc())
+    )
+    return {run.target_id: run for run in await session.exec(newest)}
+
+
+@router.get("/leagues")
+async def get_leagues(request: Request, upstream_down: UpstreamDownDep) -> LeaguesResponse:
+    now = datetime.now(UTC).replace(microsecond=0)
+    size_cap: int = request.app.state.settings.league_size_cap
+    async with open_session(request.app.state.engine) as session:
+        squad = await read_squad_run(session, now, upstream_down=upstream_down)
+        leagues = (await session.exec(select(MiniLeague))).all()
+        ingested = await read_ingested_gameweeks(session, up_to=squad.gameweek)
+        runs = await _read_newest_runs(session)
+        standings = await _read_standings(session, squad.gameweek)
+
+    nothing_stored = _Standing({}, [])
+    items: list[LeagueItem] = []
+    partial: list[PartialLeague] = []
+    for league in in_listed_order(leagues):
+        eligible = league.eligibility == LeagueEligibility.eligible
+        gameweek = ingested.get(league.id) if eligible else None
+        analysed = gameweek == squad.gameweek
+        standing = standings.get(league.id, nothing_stored)
+        mine = standing.entries.get(squad.me.id) if analysed else None
+        if analysed and standing.missing:
+            partial.append(
+                PartialLeague(
+                    league_id=league.id,
+                    n_entries=standing.n_entries,
+                    expected_entries=len(standing.entries),
+                    missing_entry_ids=standing.missing,
+                    missing_count=len(standing.missing),
+                )
+            )
+        # The status and counts are those of the league's metrics, by their own definition.
+        status: Literal["complete", "partial"] = "partial" if standing.missing else "complete"
+        items.append(
+            LeagueItem(
+                **dict(league_ref(league, size_cap, analysed=analysed)),
+                league_type=league.league_type,
+                ingested_gameweek=gameweek,
+                metrics_status=status if analysed else None,
+                n_entries=standing.n_entries if analysed else None,
+                expected_entries=len(standing.entries) if analysed else None,
+                my_rank=mine.rank if mine else None,
+                my_total=mine.total if mine else None,
+                last_run=_league_run(runs.get(league.id)) if eligible else None,
+            )
+        )
+    partial_leagues = PartialInfo(leagues=partial) if partial else None
+    return LeaguesResponse(
+        gameweek=squad.gameweek,
+        generated_at=squad.finished_at,
+        status=status_of(squad.stale, partial_leagues),
+        partial=partial_leagues,
+        stale=squad.stale,
+        size_cap=size_cap,
+        leagues=items,
+    )
+
+
+def _league_run(run: IngestionRun | None) -> LeagueRun | None:
+    if run is None:
+        return None
+    return LeagueRun(
+        run_id=run.id,
+        status=run.status,
+        gameweek=run.gameweek,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        failed_entry_ids=run.failed_entry_ids,
+        error=run.error,
+    )
 
 
 @router.get("/leagues/{id}/overview")

@@ -7,7 +7,7 @@ from typing import Annotated, Protocol
 
 from fastapi import Depends, Request
 from sqlalchemy import ColumnElement
-from sqlmodel import col, select
+from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.metrics import LeagueMetrics
@@ -99,16 +99,18 @@ async def read_league_history(session: AsyncSession, league_id: int, gameweek: i
     )
 
 
-async def read_ingested_leagues(session: AsyncSession, gameweek: int) -> set[int | None]:
-    """The leagues with a complete or partial run for `gameweek`."""
-    leagues = await session.exec(
-        select(IngestionRun.target_id).where(
+async def read_ingested_gameweeks(session: AsyncSession, *, up_to: int) -> dict[int | None, int]:
+    """For each league, the newest gameweek until `up_to` with a complete or partial run."""
+    newest = await session.exec(
+        select(IngestionRun.target_id, func.max(IngestionRun.gameweek))
+        .where(
             IngestionRun.kind == RunKind.league,
-            IngestionRun.gameweek == gameweek,
+            col(IngestionRun.gameweek) <= up_to,
             col(IngestionRun.status).in_(INGESTED),
         )
+        .group_by(col(IngestionRun.target_id))
     )
-    return set(leagues)
+    return {league_id: gameweek for league_id, gameweek in newest if gameweek is not None}
 
 
 def compute_stale(
