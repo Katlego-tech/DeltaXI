@@ -670,6 +670,19 @@ async def test_standings_that_fail_leave_no_half_league(
     assert await count(db, LeagueEntry) == 0
 
 
+@pytest.mark.parametrize("repeated", [SMALL, []], ids=["same entries", "no entries"])
+async def test_standings_that_never_end_fail_the_run(
+    db: AsyncSession, ingest: Ingest, fpl: FakeFpl, repeated: list[dict[str, Any]]
+) -> None:
+    more = [standings(repeated, page=page, has_next=True) for page in range(2, 6)]
+    fpl.queue = [standings(SMALL, has_next=True), *more]
+    run = await ingest()
+    assert (run.status, run.request_count) == (RunStatus.failed, 2)
+    assert run.error is not None and "page_standings=2" in run.error
+    assert await count(db, LeagueEntry) == 0
+    assert await count(db, Manager) == 1
+
+
 async def test_a_squad_with_an_unknown_player_is_a_failed_entry(
     db: AsyncSession, ingest: Ingest, fpl: FakeFpl, caplog: pytest.LogCaptureFixture
 ) -> None:
