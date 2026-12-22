@@ -53,7 +53,7 @@ from app.models import (
     StrategyResult,
 )
 from app.report.facts import IncompleteData, NoSquadYet
-from app.strategies.store import build_context, refresh_strategies
+from app.strategies.store import build_context, read_eligible_leagues, refresh_strategies
 
 HOUR = timedelta(hours=1)
 RIVAL = 8001
@@ -269,6 +269,16 @@ def rivals(stored: None, session: Session) -> None:
         [ISAK if pick.element_id == ALYSSON else pick.element_id, pick.multiplier] for pick in mine
     ]
     add_picks(session, {str(RIVAL): theirs}, gameweek=G)
+
+
+async def test_a_league_run_that_stored_no_standings_is_not_ingested(
+    rivals: None, session: Session, db: AsyncSession
+) -> None:
+    add_league(session, 9002, {ME: 720, RIVAL: 709})
+    add_mini_league(session, 9003)  # grown past the cap, then found eligible again
+    add_league_run(session, RunStatus.complete, league_id=9003, gameweek=G)
+    session.commit()
+    assert [league.id for league in await read_eligible_leagues(db, G)] == [9002]
 
 
 async def test_each_ingested_eligible_league_gets_a_row(

@@ -227,10 +227,15 @@ async def test_the_standings_of_another_gameweek_or_league_do_not_count(leagues:
     )
     leagues.commit()
     add_league_run(leagues, gameweek=GAMEWEEK - 1)
+    # A third league does have standings for this gameweek: they are not 901's.
+    add_mini_league(leagues, 902, size=1)
+    add_standings(leagues, [{"manager_id": ME, "rank": 1, "total": 690}], league_id=902)
+    add_league_run(leagues, league_id=902)
     for league_id, ingested in ((901, None), (LEAGUE_ID, GAMEWEEK - 1)):
         found = await item(league_id)
         assert found.items() >= NOT_ANALYSED.items()
         assert found["ingested_gameweek"] == ingested
+    assert (await item(902))["ingested_gameweek"] == GAMEWEEK
 
 
 # --- Stale ---
