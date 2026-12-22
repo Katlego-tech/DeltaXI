@@ -6,7 +6,7 @@ from typing import Literal
 
 from app.metrics import LeagueMetrics
 from app.models import PlayerStatus
-from app.report.facts import PositionName
+from app.schemas import PositionName
 from app.strategies import (
     DataNeed,
     FactsModel,

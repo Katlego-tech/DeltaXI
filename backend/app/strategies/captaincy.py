@@ -9,7 +9,8 @@ from typing import Literal
 from app.metrics import LeagueAssetMetric, LeagueMetrics
 from app.models import PlayerStatus
 from app.numbers import fdr_average
-from app.report.facts import PlayerFacts, PositionName
+from app.report.facts import PlayerFacts
+from app.schemas import PositionName
 from app.strategies import (
     DataNeed,
     FactsModel,
