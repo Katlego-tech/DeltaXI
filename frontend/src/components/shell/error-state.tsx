@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { ApiError } from "@/lib/api";
+import { ApiError, type ErrorCode } from "@/lib/api";
 import { dayTime } from "@/lib/format";
 
 interface Explanation {
@@ -21,7 +21,7 @@ const LOAD_FAILED: Explanation = { title: "DeltaXI could not load this page", re
 function explain(error: Error, subject: "report" | "strategies"): Explanation {
   if (!(error instanceof ApiError)) return LOAD_FAILED;
   const { code, details } = error;
-  switch (code) {
+  switch (code as ErrorCode) {
     case "no_squad_yet":
       return { title: "No squad to show yet", body: noSquadReason(details) };
     case "season_complete":
@@ -80,6 +80,7 @@ function explain(error: Error, subject: "report" | "strategies"): Explanation {
     case "method_not_allowed":
     case "db_unavailable":
     case "internal_error":
+    default:
       return LOAD_FAILED;
   }
 }

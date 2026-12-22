@@ -224,6 +224,7 @@ export interface MeResponse extends Envelope {
   leagues: LeaguesSummary;
 }
 
+/** The codes this version knows. The contract types `code` as a string, so others may arrive. */
 export type ErrorCode =
   | "not_found"
   | "method_not_allowed"
@@ -246,12 +247,12 @@ export type ErrorCode =
   | "internal_error";
 
 export interface ErrorResponse {
-  error: { code: ErrorCode; message: string; details: Record<string, unknown> };
+  error: { code: string; message: string; details: Record<string, unknown> };
 }
 
 /** A non-2xx reply with the API's error body. Screens switch on `code`; `message` is for developers. */
 export class ApiError extends Error {
-  readonly code: ErrorCode;
+  readonly code: string;
   readonly details: Record<string, unknown>;
 
   constructor(

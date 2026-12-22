@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError, UnreachableError, type ErrorCode } from "@/lib/api";
 import { ErrorState } from "./error-state";
 
-const show = (code: ErrorCode, details: Record<string, unknown> = {}) =>
+const show = (code: string, details: Record<string, unknown> = {}) =>
   render(<ErrorState error={new ApiError(404, { code, message: "developer text", details }, null)} />);
 
 describe("ErrorState", () => {
@@ -30,6 +30,11 @@ describe("ErrorState", () => {
     show(code, details);
     expect(screen.getByRole("heading", { level: 1, name: title })).toBeVisible();
     expect(screen.queryByText(/developer text/)).not.toBeInTheDocument();
+  });
+
+  it("falls back to the load failure for a code it does not know", () => {
+    show("a_code_added_later");
+    expect(screen.getByRole("heading", { level: 1, name: "DeltaXI could not load this page" })).toBeVisible();
   });
 
   it("gives the reason there is no squad", () => {
