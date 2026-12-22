@@ -4,7 +4,7 @@ import { TextSkeleton } from "./skeleton";
 
 /** What the text is called, and where the facts are that it would have been written from. */
 const FACTS = { summary: "The facts below are complete.", explanation: "The facts on this page are complete." };
-export type NarrativeNoun = keyof typeof FACTS;
+type NarrativeNoun = keyof typeof FACTS;
 
 const PLURAL: Record<NarrativeNoun, string> = { summary: "summaries", explanation: "explanations" };
 
