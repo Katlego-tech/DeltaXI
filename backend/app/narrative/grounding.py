@@ -650,8 +650,9 @@ def _captaincy(pool: _Pool, word: re.Pattern[str]) -> bool:
 
 
 def _bench(pool: _Pool, _: re.Pattern[str]) -> bool:
+    """A named player needs his own slot; the bench count speaks for nobody in particular."""
     return any(
-        leaf.path[-1] == "bench"
+        (leaf.path[-1] == "bench" and not pool.named)
         or (
             leaf.key == "squad_slot" and _is_integer(leaf.value) and leaf.value > LAST_STARTING_SLOT
         )
@@ -714,8 +715,16 @@ def _quote(what: str, token: str) -> str:
     return f"{what} token='{token}'"
 
 
+def _is_plain_letter(letter: str) -> bool:
+    """A Latin letter that normalises to a to z; not a full-width or symbol form of one."""
+    if letter == _MODIFIER_APOSTROPHE:
+        return True
+    latin = unicodedata.name(letter, "").startswith("LATIN")
+    return latin and all(c.isascii() for c in _normalise(letter) if c.isalpha())
+
+
 def _characters(text: str) -> Iterator[_Finding]:
-    """R1: nothing invisible, and no look-alike letter from another script.
+    """R1: nothing invisible, and no letter that only looks like one of a to z.
 
     Rejected and not stripped, because the text is shown as it was written.
     """
@@ -724,9 +733,8 @@ def _characters(text: str) -> Iterator[_Finding]:
             yield "R1", offset, f"text has the invisible or control character U+{ord(c):04X}"
             break
     for offset, c in enumerate(text):
-        latin = unicodedata.name(c, "").startswith("LATIN") or c == _MODIFIER_APOSTROPHE
-        if unicodedata.category(c).startswith("L") and not latin:
-            yield "R1", offset, f"text has the letter U+{ord(c):04X}, which is not Latin script"
+        if c.isalpha() and not _is_plain_letter(c):
+            yield "R1", offset, f"text has the letter U+{ord(c):04X}, which is not one of a to z"
             break
 
 
