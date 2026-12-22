@@ -420,6 +420,28 @@ async def test_concurrent_callers_are_serialised(client: FplClient, fpl: FakeFpl
     assert all(0.150 - 1e-9 <= gap <= 0.250 + 1e-9 for gap in fpl.gaps[1:])
 
 
+@pytest.mark.parametrize("moment", ["request", "backoff"])
+async def test_a_cancelled_caller_leaves_the_client_usable(
+    client: FplClient, fpl: FakeFpl, moment: str
+) -> None:
+    fpl.queue = [httpx.Response(503)]
+    reached = fpl.requests if moment == "request" else fpl.clock.sleeps
+    caller = asyncio.create_task(client.get_entry(1))
+    for _ in range(1000):
+        if reached:
+            break
+        await asyncio.sleep(0)
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+    assert (fpl.active, len(fpl.requests)) == (0, 1)
+
+    fpl.queue = []
+    async with asyncio.timeout(1):  # a lock still held would wait for ever
+        await client.get_entry(1)
+    assert fpl.gaps[0] >= 0.150 - 1e-9
+
+
 # --- The bootstrap cache ---
 
 
