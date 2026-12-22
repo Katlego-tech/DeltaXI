@@ -2,12 +2,14 @@
 
 import json
 from collections import Counter
+from typing import Any
 
 import pytest
 from fake_fpl import FIXTURES, recorded
 
 from app.fpl_client import EntryPicksResponse, Pick
 from app.ingest.lineup import deadline_lineup
+from app.ingest.runs import RunFailed
 from app.models import Position
 
 FINISHED = {
@@ -137,3 +139,21 @@ def test_a_captain_who_was_replaced_is_doubled_again() -> None:
     doubled = [(pick.element, pick.position) for pick in lineup if pick.multiplier == 2]
     assert doubled == [(112, 5)]
     assert sum(pick.multiplier for pick in lineup) == 12
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"element": 1}, id="a player twice"),
+        pytest.param({"position": 14}, id="a slot twice"),
+        pytest.param({"position": 16}, id="a slot that does not exist"),
+        pytest.param({"multiplier": 4}, id="multiplier too high"),
+        pytest.param({"multiplier": -1}, id="multiplier too low"),
+    ],
+)
+def test_picks_that_are_not_a_squad_are_refused(changes: dict[str, Any]) -> None:
+    body = json.loads(recorded("picks_1_gw15.json"))
+    assert (body["picks"][0]["element"], body["picks"][14]["position"]) == (1, 15)
+    body["picks"][14] |= changes
+    with pytest.raises(RunFailed, match="the picks are not a squad"):
+        deadline_lineup(EntryPicksResponse.model_validate(body), POSITIONS)

@@ -18,11 +18,12 @@ from sqlmodel import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.cache import TtlCache
-from app.fpl_client import EntryResponse, FplClient
+from app.fpl_client import EntryPicksResponse, EntryResponse, FplClient, Pick
 from app.ingest import GameweekNotLive, RunInProgress, StandingsNotStored
 from app.ingest import leagues as leagues_module
 from app.ingest.entry import refresh_entry
 from app.ingest.leagues import discover_leagues, ingest_league, ingest_leagues
+from app.ingest.lineup import deadline_lineup
 from app.ingest.reference import refresh_reference
 from app.metrics import league_metrics
 from app.models import (
@@ -217,10 +218,6 @@ async def test_a_whole_league_is_stored(
     assert await count(db, GameweekPick) == 80 * 15
     rival = RIVALS[0]["entry"]
     sent = picks_of(rival)
-    picks = [pick for pick in await stored(db, GameweekPick) if pick.manager_id == rival]
-    assert {(pick.element_id, pick.position, pick.multiplier) for pick in picks} == {
-        (pick["element"], pick["position"], pick["multiplier"]) for pick in sent["picks"]
-    }
     gameweek = await db.get_one(ManagerGameweek, (rival, G))
     assert gameweek.points == sent["entry_history"]["points"]
     assert gameweek.active_chip == sent["active_chip"]
@@ -383,27 +380,152 @@ async def test_picks_stored_before_the_gameweek_finished_still_count(
     assert run.failed_entry_ids == [row["entry"] for row in SMALL[4:]]
 
 
-async def test_a_substituted_squad_is_refused_before_the_gameweek_is_called_finished(
-    db: AsyncSession,
-    ingest: Ingest,
-    client: FplClient,
-    fpl: FakeFpl,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+@pytest.fixture
+async def unfinished(ready: None, client: FplClient, fpl: FakeFpl) -> None:
     """Seen live on 2026-12-22: substitutions made while `finished` was still false."""
     bootstrap = json.loads(recorded("bootstrap-static.json"))
     for gameweek in bootstrap["events"]:
         gameweek["finished"] = False
     fpl.queue = [ok(bootstrap)]
     await client.get_bootstrap(force=True)
-    substituted = [row for row in RIVALS if picks_of(row["entry"])["automatic_subs"]][:2]
-    untouched = [row for row in RIVALS if not picks_of(row["entry"])["automatic_subs"]][:2]
-    fpl.queue = [standings([MINE, *substituted, *untouched])]
+    fpl.requests.clear()
+
+
+# --- Only deadline lineups are stored ---
+
+SUBSTITUTED = [row for row in RIVALS if picks_of(row["entry"])["automatic_subs"]]
+UNTOUCHED = [row for row in RIVALS if not picks_of(row["entry"])["automatic_subs"]]
+
+
+def rows_of(picks: list[Pick]) -> set[tuple[int, int, int, bool, bool]]:
+    return {
+        (pick.element, pick.position, pick.multiplier, pick.is_captain, pick.is_vice_captain)
+        for pick in picks
+    }
+
+
+async def squads(db: AsyncSession) -> dict[int, set[tuple[int, int, int, bool, bool]]]:
+    """What is stored, in the shape of `rows_of`."""
+    found: dict[int, set[tuple[int, int, int, bool, bool]]] = {}
+    for pick in await stored(db, GameweekPick):
+        row = (
+            pick.element_id,
+            pick.position,
+            pick.multiplier,
+            pick.is_captain,
+            pick.is_vice_captain,
+        )
+        found.setdefault(pick.manager_id, set()).add(row)
+    return found
+
+
+async def test_no_substituted_squad_of_the_league_is_stored(
+    db: AsyncSession,
+    unfinished: None,
+    ingest: Ingest,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     run = await ingest(force=False)
-    assert run.status == RunStatus.partial
-    assert run.failed_entry_ids == [row["entry"] for row in substituted]
-    assert await owners(db) == {ME, *(row["entry"] for row in untouched)}
-    assert caplog.text.count("substituted: ") == 2
+    assert len(SUBSTITUTED) == 61
+    assert (run.status, run.request_count) == (RunStatus.partial, 2 + 79)
+    assert run.failed_entry_ids == [row["entry"] for row in SUBSTITUTED]
+    assert caplog.text.count("substituted: ") == 61
+    assert await squads(db) == {
+        row["entry"]: rows_of(EntryPicksResponse.model_validate(picks_of(row["entry"])).picks)
+        for row in [MINE, *UNTOUCHED]
+    }
+
+
+async def test_force_stores_the_deadline_lineup_of_the_whole_league(
+    db: AsyncSession, ingest: Ingest, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO")
+    assert (await ingest()).status == RunStatus.complete
+    assert f"league {LEAGUE} gameweek {G}: 61 squads restored" in caplog.text
+    positions = {player.id: player.position for player in await stored(db, Player)}
+    found = await squads(db)
+    assert len(found) == 80
+    for entry, squad in found.items():
+        sent = EntryPicksResponse.model_validate(picks_of(entry))
+        assert squad == rows_of(deadline_lineup(sent, positions))
+        assert sum(slot <= 11 and multiplier > 0 for _, slot, multiplier, *_ in squad) == 11
+        total = {"bboost": 16, "3xc": 13}.get(sent.active_chip or "", 12)
+        assert sum(multiplier for _, _, multiplier, *_ in squad) == total
+
+
+async def test_force_restores_a_triple_captain(
+    db: AsyncSession, ingest: Ingest, fpl: FakeFpl
+) -> None:
+    """Nobody in the recorded league played it, so the chip is added to a recorded squad."""
+    rival = SUBSTITUTED[0]["entry"]
+    fpl.queue = [standings([MINE, SUBSTITUTED[0]]), ok({**picks_of(rival), "active_chip": "3xc"})]
+    assert (await ingest()).status == RunStatus.complete
+    squad = (await squads(db))[rival]
+    assert sum(multiplier for _, _, multiplier, *_ in squad) == 13
+    assert [multiplier for *_, multiplier, captain, _ in squad if captain] == [3]
+
+
+def with_picks(entry: int, change: Callable[[list[dict[str, Any]]], None]) -> httpx.Response:
+    body = picks_of(entry)
+    change(body["picks"])
+    return ok(body)
+
+
+def repeated_element(picks: list[dict[str, Any]]) -> None:
+    picks[14]["element"] = picks[13]["element"]
+
+
+def two_captains(picks: list[dict[str, Any]]) -> None:
+    next(pick for pick in picks if not pick["is_captain"])["is_captain"] = True
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("change", [repeated_element, two_captains])
+async def test_an_impossible_squad_fails_only_that_entry(
+    db: AsyncSession,
+    unfinished: None,
+    ingest: Ingest,
+    fpl: FakeFpl,
+    redis: Redis,
+    change: Callable[[list[dict[str, Any]]], None],
+    force: bool,
+) -> None:
+    broken, good = UNTOUCHED[:2]
+    fpl.queue = [standings([MINE, broken, good]), with_picks(broken["entry"], change)]
+    run = await ingest(force=force)
+    assert (run.status, run.failed_entry_ids) == (RunStatus.partial, [broken["entry"]])
+    assert await owners(db) == {ME, good["entry"]}
+    assert await db.get(ManagerGameweek, (broken["entry"], G)) is None
+    metrics = await read_snapshot(redis, LEAGUE, G)
+    assert metrics is not None and metrics.n_entries == 2
+
+
+async def test_a_promoted_vice_captain_is_a_substitution_too(
+    db: AsyncSession,
+    unfinished: None,
+    ingest: Ingest,
+    fpl: FakeFpl,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Never recorded without a substitution, so the doubling is moved here."""
+
+    def promote(picks: list[dict[str, Any]]) -> None:
+        for pick in picks:
+            if pick["is_captain"] or pick["is_vice_captain"]:
+                pick["multiplier"] = 2 if pick["is_vice_captain"] else 1
+
+    rival = UNTOUCHED[0]["entry"]
+    league = standings([MINE, *UNTOUCHED[:2]])
+    fpl.queue = [league, with_picks(rival, promote)]
+    run = await ingest(force=False)
+    assert (run.status, run.failed_entry_ids) == (RunStatus.partial, [rival])
+    assert "substituted: " in caplog.text
+    assert rival not in await owners(db)
+
+    fpl.queue = [league, with_picks(rival, promote)]
+    assert (await ingest()).status == RunStatus.complete
+    sent = EntryPicksResponse.model_validate(picks_of(rival))
+    assert (await squads(db))[rival] == rows_of(sent.picks)
 
 
 # --- A gameweek before the current one ---
@@ -674,10 +796,21 @@ async def test_the_command_ingests_one_league(
     fpl.queue = [ok(ENTRY), standings(SMALL, league=FIRST)]
     assert await command(["ingest-leagues", "--league", str(FIRST), "--gw", "15", "--force"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"league {FIRST} run for gameweek 15: complete, 6 FPL requests"
+        "5 squads restored to their deadline lineup",
+        f"league {FIRST} run for gameweek 15: complete, 6 FPL requests",
     ]
     assert len(fpl.requests) == 7
     assert [run.target_id for run in await league_runs(db)] == [FIRST]
+
+
+async def test_the_help_says_what_force_stores(
+    command: Callable[..., Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        await command(["ingest-leagues", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "undo FPL's automatic substitutions" in text
+    assert "the lineup set at the deadline is stored" in text
 
 
 async def test_the_command_lists_skipped_leagues_with_the_reason(
