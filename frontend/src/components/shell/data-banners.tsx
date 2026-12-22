@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { LeagueRef, PartialInfo, PartialLeague, StaleInfo } from "@/lib/api";
 import { age, timestamp } from "@/lib/format";
+import { leagueName } from "@/lib/words";
 
 interface DataBannersProps {
   stale: StaleInfo | null;
@@ -14,13 +15,12 @@ interface DataBannersProps {
 /** The objects decide, not `status`: both can be set, and then both show, stale first. */
 export function DataBanners({ stale, partial, gameweek, leagues }: DataBannersProps) {
   if (!stale && !partial?.leagues.length) return null;
-  const nameOf = (id: number) => leagues?.find(({ league_id }) => league_id === id)?.name ?? `League ${id}`;
   return (
     <ul className="mb-4 space-y-2">
       {stale && <Banner>{staleText(stale, gameweek)}</Banner>}
       {partial?.leagues.map((league) => (
         <Banner key={league.league_id}>
-          <b className="font-[650]">{nameOf(league.league_id)} is incomplete.</b> {partialText(league)}
+          <b className="font-[650]">{leagueName(leagues, league.league_id)} is incomplete.</b> {partialText(league)}
         </Banner>
       ))}
     </ul>

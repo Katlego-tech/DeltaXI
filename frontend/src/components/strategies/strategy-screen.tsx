@@ -2,6 +2,7 @@
 
 import { Skeleton, TextSkeleton } from "@/components/shared/skeleton";
 import { Section } from "@/components/shared/section";
+import { useLeagues } from "@/components/leagues/use-leagues";
 import { BackLink } from "@/components/shell/back-link";
 import { DataBanners } from "@/components/shell/data-banners";
 import { ErrorState } from "@/components/shell/error-state";
@@ -10,6 +11,7 @@ import { useNarrated } from "@/components/shell/use-narrated";
 import { getStrategy } from "@/lib/api";
 import { timestamp } from "@/lib/format";
 import { squadFrom } from "@/lib/squad";
+import { leagueName } from "@/lib/words";
 import { SPLIT } from "./split";
 import { StrategyFacts } from "./strategy-facts";
 import { MEANING, StrategyText } from "./strategy-text";
@@ -26,6 +28,8 @@ export function StrategyScreen({ id, leagueId }: StrategyScreenProps) {
   const { data, error, isFetching, refetch, paused, checkAgain } = useNarrated(["strategy", id, leagueId], (signal) =>
     getStrategy(id, leagueId, signal),
   );
+  // Most strategies give their leagues by ID alone.
+  const { data: list } = useLeagues();
   if (!data && error) return <ErrorState error={error} subject="strategies" onRetry={refetch} busy={isFetching} />;
   if (!data) {
     return (
@@ -49,6 +53,7 @@ export function StrategyScreen({ id, leagueId }: StrategyScreenProps) {
     );
   }
   const { title, gameweek, squad_as_of_gameweek, league, stale } = data;
+  const leagues = data.leagues?.leagues ?? list?.leagues;
   const at = `/strategies/${data.strategy_id}/facts`;
   return (
     <>
@@ -56,7 +61,7 @@ export function StrategyScreen({ id, leagueId }: StrategyScreenProps) {
         stale={stale}
         partial={data.partial}
         gameweek={squad_as_of_gameweek}
-        leagues={data.leagues?.leagues}
+        leagues={leagues}
       />
       <BackLink href="/strategies">Strategies</BackLink>
       <PageHead
@@ -72,7 +77,7 @@ export function StrategyScreen({ id, leagueId }: StrategyScreenProps) {
       </PageHead>
       <VerdictLine verdict={data.verdict} />
       <div className={SPLIT}>
-        <StrategyFacts strategy={data} />
+        <StrategyFacts strategy={data} nameOf={(id) => leagueName(leagues, id)} />
         <StrategyText strategy={data} paused={paused} onCheckAgain={checkAgain} />
       </div>
     </>

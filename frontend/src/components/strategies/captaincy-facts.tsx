@@ -9,7 +9,7 @@ import { tenths } from "@/lib/decimal";
 import { percent } from "@/lib/format";
 import { squadFrom } from "@/lib/squad";
 import { cn } from "@/lib/utils";
-import { type Column, Empty, Fact, FactsTable, PlayerCell, ROW } from "./facts-table";
+import { type Column, Empty, Fact, FactsTable, PINNED, PlayerCell, ROW } from "./facts-table";
 import type { FactsProps } from "./strategy-facts";
 
 const TIERS: Record<OwnershipTier, string> = {
@@ -18,11 +18,14 @@ const TIERS: Record<OwnershipTier, string> = {
   other: "In between",
 };
 
-const LEAGUE_WIDTH = 100;
+const LEAGUE_WIDTH = 96;
+const RANK_WIDTH = 40;
+/** Pinned beside the rank, so `RANK_WIDTH` from the edge. */
+const PINNED_PLAYER = cn(PINNED, "desk:left-[40px]");
 const FIGURE = "col-span-3";
 
 export function CaptaincyFacts(props: FactsProps<Facts>) {
-  const { facts, at } = props;
+  const { facts, at, nameOf } = props;
   const { options, options_count, captain, gameweek } = facts;
   if (options.length === 0) {
     return (
@@ -34,11 +37,11 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
   }
   // Every option has the same leagues, in the same order.
   const leagues = options[0]!.leagues;
-  // The bars and names give way to the league columns: two of them fit beside the text at 1440 px.
-  const [name, bar, fixture, owned, tier] = leagues.length === 0 ? [268, 262, 150, 76, 130] : [230, 150, 140, 70, 114];
+  // The bars and names give way to the league columns: three of them fit beside the text at 1440 px.
+  const [name, bar, fixture, owned, tier] = leagues.length === 0 ? [268, 262, 150, 76, 130] : [196, 110, 130, 64, 100];
   const columns = [
-    { name: "Rank", width: 40, right: true, className: "pr-3.5" },
-    { name: "Player", width: name },
+    { name: "Rank", width: RANK_WIDTH, right: true, className: cn(PINNED, "pr-3.5") },
+    { name: "Player", width: name, className: PINNED_PLAYER },
     { name: "Expected points, by FPL", width: bar },
     { name: "Form", width: 50, right: true },
     { name: (
@@ -50,7 +53,13 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
     { name: "Ownership", width: tier, className: "pl-7" },
     ...leagues.map((league, i) => ({
       // The header stands for this league in every row.
-      name: <LeagueLabel league={league} at={options.map((_, row) => `${at}/options/${row}/leagues/${i}`)} />,
+      name: (
+        <LeagueLabel
+          league={league}
+          name={nameOf(league.league_id)}
+          at={options.map((_, row) => `${at}/options/${row}/leagues/${i}`)}
+        />
+      ),
       width: LEAGUE_WIDTH,
       right: true,
       className: "pl-3",
@@ -91,15 +100,20 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
 
 interface LeagueLabelProps {
   league: CaptainOption["leagues"][number];
+  name: string;
   /** The pointers of the league, in each option it is shown for. */
   at: string[];
 }
 
-function LeagueLabel({ league: { league_id, league_status }, at }: LeagueLabelProps) {
+function LeagueLabel({ league: { league_status }, name, at }: LeagueLabelProps) {
   const each = (field: string) => at.map((league) => `${league}/${field}`).join(" ");
   return (
     <>
-      League <Fact at={each("league_id")}>{league_id}</Fact> ML-EO
+      {/* A long name is cut, so that it cannot widen the table. */}
+      <span data-fact={each("league_id")} title={name} className="line-clamp-2 break-words">
+        {name}
+      </span>{" "}
+      ML-EO
       {league_status === "partial" && (
         <>
           , <Fact at={each("league_status")}>partial</Fact>
@@ -134,7 +148,7 @@ interface OptionRowProps extends FactsProps<Facts> {
   most: number;
 }
 
-function OptionRow({ facts, squad, at: base, from, option, index, most }: OptionRowProps) {
+function OptionRow({ facts, squad, nameOf, at: base, from, option, index, most }: OptionRowProps) {
   const { element_id, rank, ep_next, is_captain, status } = option;
   const at = `${base}/options/${index}`;
   /** My captain's own facts are the ones in this row. */
@@ -142,11 +156,11 @@ function OptionRow({ facts, squad, at: base, from, option, index, most }: Option
   const both = (field: string) => `${at}/${field} ${also(field)}`.trim();
   const player = squad.players[element_id];
   return (
-    <tr role="row" className={cn(ROW, is_captain && FILLED_ROW)}>
-      <td role="cell" className={cn(CELL, "col-span-1 desk:pr-3.5 desk:text-right")}>
+    <tr role="row" className={cn(ROW, is_captain && cn(FILLED_ROW, "[--row:var(--secondary)]"))}>
+      <td role="cell" className={cn(CELL, PINNED, "col-span-1 desk:pr-3.5 desk:text-right")}>
         <Fact at={both("rank")}>{rank}</Fact>
       </td>
-      <PlayerCell player={option} at={at} alsoAt={also("web_name")} from={from} className="col-span-11">
+      <PlayerCell player={option} at={at} alsoAt={also("web_name")} from={from} className={cn(PINNED_PLAYER, "col-span-11")}>
         <Armband {...option} at={at} />
         {status !== "a" && <StatusPill {...option} at={at} />}
       </PlayerCell>
@@ -176,7 +190,11 @@ function OptionRow({ facts, squad, at: base, from, option, index, most }: Option
         <Fact at={`${at}/ownership_tier`}>{TIERS[option.ownership_tier]}</Fact>
       </Cell>
       {option.leagues.map((league, i) => (
-        <Cell key={league.league_id} label={<LeagueLabel league={league} at={[`${at}/leagues/${i}`]} />} className="col-span-6">
+        <Cell
+          key={league.league_id}
+          label={<LeagueLabel league={league} name={nameOf(league.league_id)} at={[`${at}/leagues/${i}`]} />}
+          className="col-span-6"
+        >
           <Fact at={`${at}/leagues/${i}/ml_eo_pct`}>{percent(league.ml_eo_pct)}</Fact>{" "}
           <span className="text-small whitespace-nowrap text-muted-foreground desk:block">
             <Fact at={`${at}/leagues/${i}/ml_own_pct`}>{percent(league.ml_own_pct)}</Fact> own
