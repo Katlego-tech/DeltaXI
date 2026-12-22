@@ -37,13 +37,14 @@ export function elementsShowing(pointer: string): Element[] {
   return [];
 }
 
-function print(value: unknown): string {
+/** `name` is what the value is called; ids are names, not amounts, so their digits are not grouped. */
+function print(value: unknown, name: string): string {
   if (value === null || value === undefined || value === "") return "–";
   if (typeof value === "boolean") return value ? "yes" : "no";
-  if (typeof value === "number") return integer(value);
+  if (typeof value === "number") return /_ids?$/.test(name) ? String(value) : integer(value);
   if (typeof value === "object") {
     return Object.entries(value)
-      .map(([key, item]) => `${key} ${print(item)}`)
+      .map(([key, item]) => `${key} ${print(item, Array.isArray(value) ? name : key)}`)
       .join(", ");
   }
   const text = String(value);
@@ -67,5 +68,5 @@ export function describeFact(pointer: string, documents: FactDocuments) {
   const owner = ownerOf(documents, keys);
   // Without an owner the label starts after the document's own name: /squad, or /strategies/{id}/facts.
   const label = keys.slice(owner?.depth ?? (keys[0] === "strategies" ? 3 : 1)).join(" ").replaceAll("_", " ");
-  return `${owner ? `${owner.name}, ` : ""}${label}: ${print(valueAt(documents, keys))}`;
+  return `${owner ? `${owner.name}, ` : ""}${label}: ${print(valueAt(documents, keys), keys.findLast((key) => !/^\d+$/.test(key)) ?? "")}`;
 }

@@ -17,7 +17,12 @@ const EVERYONE = 1_000;
 export function TemplateFacts(props: FactsProps<Facts>) {
   const { facts, at, gw, from } = props;
   const { threshold, pool_size, owned_count, lacking_count, owned, lacking, leagues } = facts;
-  if (pool_size === 0) return <Empty>No player is owned by {percent(threshold)} of all managers or more.</Empty>;
+  if (pool_size === 0) return (
+      <Empty>
+        <Fact at={`${at}/pool_size`}>No player</Fact> is owned by{" "}
+        <Fact at={`${at}/threshold`}>{percent(threshold)}</Fact> of all managers or more.
+      </Empty>
+    );
   return (
     <div className="min-w-0">
       <p className="mb-5 text-muted-foreground">
@@ -120,13 +125,14 @@ function League({ league, at, from, gw }: LeagueProps) {
     >
       <p>
         You own <Fact at={`${at}/owned_count`}>{owned_count}</Fact> of <Fact at={`${at}/pool_size`}>{pool_size}</Fact>{" "}
-        players with at least {percent(threshold)} ML-Own.
+        players with at least <Fact at={`${at}/threshold`}>{percent(threshold)}</Fact> ML-Own.
       </p>
       <p className={cn("text-small", league_status === "partial" ? "text-notice" : "text-muted-foreground")}>
-        Computed over {n_entries} of {expected_entries} entries.
+        Computed over <Fact at={`${at}/n_entries`}>{n_entries}</Fact> of{" "}
+        <Fact at={`${at}/expected_entries`}>{expected_entries}</Fact> entries.
       </p>
       {lacking.length === 0 ? (
-        <p className="mt-3">You lack none.</p>
+        <p className="mt-3">You lack <Fact at={`${at}/lacking_count`}>none</Fact>.</p>
       ) : (
         <>
           <p className="mt-3 font-semibold">

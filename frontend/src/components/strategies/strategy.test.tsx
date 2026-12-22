@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { CaptainOption, CurrentCaptain } from "@/lib/api";
 import { upstreamDown } from "@/test/leagues";
-import { apiError } from "@/test/render";
+import { apiError, reads } from "@/test/render";
 import {
   captaincyExample,
   chipsExample,
@@ -36,7 +36,7 @@ describe("the head", () => {
     await showStrategy();
     expect(screen.getByRole("heading", { level: 1, name: "Captaincy, gameweek 13" })).toBeVisible();
     expect(
-      screen.getByText("Squad as of the GW12 deadline. Transfers since then are not visible to DeltaXI."),
+      screen.getByText(reads("Squad as of the GW12 deadline. Transfers since then are not visible to DeltaXI.")),
     ).toBeVisible();
     expect(screen.getByText("Checked 29 Nov, 19:52 UTC")).toBeVisible();
     expect(screen.getByRole("link", { name: "Strategies" })).toHaveAttribute("href", "/strategies");
@@ -199,7 +199,7 @@ describe("captaincy", () => {
     ["blank", "without a fixture in gameweek 13"],
   ])("says why my captain is not an option: %s", async (ineligible_reason, words) => {
     await showStrategy(withCaptain({ ineligible_reason }));
-    expect(screen.getByText(/is not an option/)).toHaveTextContent(
+    expect(screen.getByText(reads(/is not an option/))).toHaveTextContent(
       `Haaland, your GW12 captain, is not an option: ${words}.`,
     );
     expect(namesIn(OPTIONS)).not.toContain("Haaland");
@@ -211,7 +211,7 @@ describe("captaincy", () => {
     await showStrategy({ ...body, verdict: { ...body.verdict, outcome: "not_applicable", summary } });
     expect(screen.getByText("Not applicable")).toBeVisible();
     expect(screen.getByText(summary)).toBeVisible();
-    expect(screen.getByText("There are no captain options for gameweek 13.")).toBeVisible();
+    expect(screen.getByText(reads("There are no captain options for gameweek 13."))).toBeVisible();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 });
@@ -251,7 +251,7 @@ describe("template players", () => {
     await showStrategy(
       withFacts(templateExample, { owned: [], owned_count: 0, lacking: [], lacking_count: 0, pool_size: 0 }),
     );
-    expect(screen.getByText("No player is owned by 25.0% of all managers or more.")).toBeVisible();
+    expect(screen.getByText(reads("No player is owned by 25.0% of all managers or more."))).toBeVisible();
     expect(screen.queryByText(/You own every template player/)).not.toBeInTheDocument();
   });
 
@@ -266,11 +266,11 @@ describe("template players", () => {
     await showStrategy(withFacts(templateExample, { leagues: [complete, league] }));
     const partial = section("League 9002");
     expect(partial).toHaveTextContent("You own 3 of 4 players with at least 25.0% ML-Own.");
-    expect(within(partial).getByText("Computed over 2 of 3 entries.")).toHaveClass("text-notice");
+    expect(within(partial).getByText(reads("Computed over 2 of 3 entries."))).toHaveClass("text-notice");
     expect(within(partial).getByRole("listitem")).toHaveTextContent("Isak LIV 50.00%");
     expect(within(partial).getByRole("link", { name: "League 9002" })).toHaveAttribute("href", "/leagues/9002");
     expect(section("League 9001")).toHaveTextContent("You lack none.");
-    expect(within(section("League 9001")).getByText("Computed over 2 of 2 entries.")).not.toHaveClass("text-notice");
+    expect(within(section("League 9001")).getByText(reads("Computed over 2 of 2 entries."))).not.toHaveClass("text-notice");
   });
 
   it("says that league lists are still to come", async () => {
@@ -323,7 +323,7 @@ describe("differentials", () => {
 
   it("says when I own none", async () => {
     await showStrategy(withFacts(differentialsExample, { players: [], count: 0 }));
-    expect(screen.getByText("You own no differentials at 5.0% or less.")).toBeVisible();
+    expect(screen.getByText(reads("You own no differentials at 5.0% or less."))).toBeVisible();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 });
@@ -374,7 +374,7 @@ describe("fixture swings", () => {
 
   it("says when no team swings", async () => {
     await showStrategy(withFacts(swingsExample, { swings: [], swings_count: 0, right_side: [], wrong_side: [] }));
-    expect(screen.getByText("No team’s fixtures swing by 1.0 or more.")).toBeVisible();
+    expect(screen.getByText(reads("No team’s fixtures swing by 1.0 or more."))).toBeVisible();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "On the right side" })).not.toBeInTheDocument();
   });
@@ -426,7 +426,7 @@ describe("chip timing", () => {
 
   it("says when every chip has been played", async () => {
     await showStrategy(withFacts(chipsExample, { chips_available: [], chips_count: 0, scan_through_gameweek: null }));
-    expect(screen.getByText("You have no chips available in gameweek 13.")).toBeVisible();
+    expect(screen.getByText(reads("You have no chips available in gameweek 13."))).toBeVisible();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Blank and double gameweeks" })).not.toBeInTheDocument();
   });
@@ -447,7 +447,7 @@ describe("mini-league tactics", () => {
       ["Needed per gameweek", "1.54"],
     ]);
     expect(gap()).toHaveTextContent("From 2.0 points per gameweek, chasing means taking risk.");
-    expect(screen.getByText("League ownership as of GW12, computed over 2 of 2 entries.")).toBeVisible();
+    expect(screen.getByText(reads("League ownership as of GW12, computed over 2 of 2 entries."))).toBeVisible();
   });
 
   it("shows my lead when I am the leader, against second place", async () => {
@@ -510,7 +510,7 @@ describe("mini-league tactics", () => {
     const body = withFacts(leagueExample, { league_id: 9002, league_status: "partial", n_entries: 2, expected_entries: 3 });
     await showStrategy({ ...body, status: "partial", partial: partial9002 });
     expect(screen.getByText("Invented league 9002 is incomplete.")).toBeVisible();
-    expect(screen.getByText("League ownership as of GW12, computed over 2 of 3 entries.")).toHaveClass("text-notice");
+    expect(screen.getByText(reads("League ownership as of GW12, computed over 2 of 3 entries."))).toHaveClass("text-notice");
   });
 
   it("without a league says why there is none, and links to the leagues", async () => {

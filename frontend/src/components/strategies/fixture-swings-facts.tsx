@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CELL, Cell, ROW_NAME } from "@/components/shared/cell";
 import { Section } from "@/components/shared/section";
 import type { FixtureSwingsFacts as Facts, SwingPlayer, TeamSwing } from "@/lib/api";
@@ -10,8 +11,16 @@ const TONES: Record<TeamSwing["direction"], string> = { easier: "text-mine", har
 
 export function FixtureSwingsFacts({ facts, at, from }: FactsProps<Facts>) {
   const { threshold, teams_evaluated, prev_window_gameweeks, next_window_gameweeks, swings } = facts;
-  const previous = `Previous ${prev_window_gameweeks}`;
-  const next = `Next ${next_window_gameweeks}`;
+  const previous = (
+    <>
+      Previous <Fact at={`${at}/prev_window_gameweeks`}>{prev_window_gameweeks}</Fact>
+    </>
+  );
+  const next = (
+    <>
+      Next <Fact at={`${at}/next_window_gameweeks`}>{next_window_gameweeks}</Fact>
+    </>
+  );
   return (
     <div className="min-w-0 space-y-8">
       <Section title="Teams whose fixtures swing">
@@ -20,7 +29,10 @@ export function FixtureSwingsFacts({ facts, at, from }: FactsProps<Facts>) {
           <Fact at={`${at}/threshold`}>{threshold}</Fact> in average FDR.
         </p>
         {swings.length === 0 ? (
-          <Empty>No team’s fixtures swing by {threshold} or more.</Empty>
+          <Empty>
+            <Fact at={`${at}/swings_count`}>No team’s</Fact> fixtures swing by{" "}
+            <Fact at={`${at}/threshold`}>{threshold}</Fact> or more.
+          </Empty>
         ) : (
           <div className="desk:max-w-[620px]">
             <FactsTable
@@ -49,7 +61,14 @@ export function FixtureSwingsFacts({ facts, at, from }: FactsProps<Facts>) {
   );
 }
 
-function SwingRow({ swing, at, previous, next }: { swing: TeamSwing; at: string; previous: string; next: string }) {
+interface SwingRowProps {
+  swing: TeamSwing;
+  at: string;
+  previous: ReactNode;
+  next: ReactNode;
+}
+
+function SwingRow({ swing, at, previous, next }: SwingRowProps) {
   const { team_short_name, prev5_avg_fdr, next5_avg_fdr, delta, direction } = swing;
   return (
     <tr role="row" className={ROW}>

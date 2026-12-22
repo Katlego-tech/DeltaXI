@@ -44,21 +44,26 @@ it("lets the API judge an address nobody knows", async () => {
 it.each([
   ["another league", props("minileague", { league_id: "9002" })],
   ["another strategy", props("chips")],
-])("starts the 60 polls again on moving to %s", async (_, next) => {
+])("starts the 60 polls again on moving back to %s", async (_, other) => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const wait = (seconds: number) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+  const narrative = { ...generating, poll_after_seconds: 2 };
   const fetchMock = mockApi({
-    "/strategies/minileague": { body: { ...leagueExample, narrative: generating } },
-    "/strategies/chips": { body: { ...chipsExample, narrative: generating } },
+    "/strategies/minileague": { body: { ...leagueExample, narrative } },
+    "/strategies/chips": { body: { ...chipsExample, narrative } },
   });
-  const { rerender } = renderWithQueries(await StrategyPage(props("minileague", { league_id: "9001" })));
+  // Seen before, so its answer is still there and no loading comes between the two screens.
+  const { rerender } = renderWithQueries(await StrategyPage(other));
   await screen.findByText(/^Claude is writing the explanation/);
-  await wait(330);
+  rerender(await StrategyPage(props("minileague", { league_id: "9001" })));
+  await screen.findByText(/^Claude is writing the explanation/);
+  await wait(130);
   expect(screen.getByText("The explanation is still being written.")).toBeVisible();
 
+  rerender(await StrategyPage(other));
+  await wait(1);
+  expect(screen.getByText(/^Claude is writing the explanation/)).toBeVisible();
   const asked = fetchMock.mock.calls.length;
-  rerender(await StrategyPage(next));
-  expect(await screen.findByText(/^Claude is writing the explanation/)).toBeVisible();
-  await wait(11);
-  expect(fetchMock.mock.calls.length).toBe(asked + 3);
+  await wait(10);
+  expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(asked + 4);
 });

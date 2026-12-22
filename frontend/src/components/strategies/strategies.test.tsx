@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { VerdictOutcome } from "@/lib/api";
 import { upstreamDown } from "@/test/leagues";
-import { apiError } from "@/test/render";
+import { apiError, reads } from "@/test/render";
 import { listExample, listWithLeagues, openStrategies, partial9002, showStrategies, withItem } from "@/test/strategies";
 
 const items = () => within(screen.getByRole("list", { name: "Strategies" })).getAllByRole("listitem");
@@ -13,7 +13,7 @@ describe("the head", () => {
   it("names the gameweek, the squad it is for and when it was checked", async () => {
     await showStrategies();
     expect(
-      screen.getByText("Squad as of the GW12 deadline. Transfers since then are not visible to DeltaXI."),
+      screen.getByText(reads("Squad as of the GW12 deadline. Transfers since then are not visible to DeltaXI.")),
     ).toBeVisible();
     expect(screen.getByText("Checked 29 Nov, 19:52 UTC")).toBeVisible();
   });

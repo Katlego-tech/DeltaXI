@@ -22,7 +22,7 @@ export const FILLED_ROW =
 
 interface CellProps {
   /** The column's name on a phone. */
-  label: string;
+  label: ReactNode;
   className: string;
   children: ReactNode;
 }

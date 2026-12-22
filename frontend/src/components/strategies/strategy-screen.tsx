@@ -48,6 +48,7 @@ export function StrategyScreen({ id, leagueId }: StrategyScreenProps) {
     );
   }
   const { title, gameweek, squad_as_of_gameweek, league, stale } = data;
+  const at = `/strategies/${data.strategy_id}/facts`;
   return (
     <>
       <DataBanners
@@ -58,10 +59,18 @@ export function StrategyScreen({ id, leagueId }: StrategyScreenProps) {
       />
       <BackLink href="/strategies">Strategies</BackLink>
       <PageHead
-        title={`${title}${league ? ` in ${league.name}` : ""}, gameweek ${gameweek}`}
+        title={
+          <>
+            {title}
+            {league && ` in ${league.name}`}, gameweek <span data-fact={`${at}/gameweek`}>{gameweek}</span>
+          </>
+        }
         stamp={`Checked ${timestamp(data.generated_at)}`}
       >
-        <SquadAsOf gameweek={squad_as_of_gameweek} />
+        <SquadAsOf
+          gameweek={squad_as_of_gameweek}
+          at={`${at}/squad_as_of_gameweek /squad/squad_as_of_gameweek`}
+        />
       </PageHead>
       <VerdictLine verdict={data.verdict} />
       <div className={SPLIT}>

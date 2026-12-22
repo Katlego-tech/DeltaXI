@@ -26,7 +26,8 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
   if (options.length === 0) {
     return (
       <Section title="Your captain options">
-        <Empty>There are no captain options for gameweek {gameweek}.</Empty>
+        <Empty>There are <Fact at={`${at}/options_count`}>no captain options</Fact> for gameweek{" "}
+          <Fact at={`${at}/gameweek`}>{gameweek}</Fact>.</Empty>
       </Section>
     );
   }
@@ -39,10 +40,20 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
     { name: "Player", width: name },
     { name: "Expected points, by FPL", width: bar },
     { name: "Form", width: 50, right: true },
-    { name: `GW${gameweek} fixture, FDR`, width: fixture, className: "pl-7" },
+    { name: (
+        <>
+          <Fact at={`${at}/gameweek`}>GW{gameweek}</Fact> fixture, FDR
+        </>
+      ), width: fixture, className: "pl-7" },
     { name: "Owned by", width: owned, right: true },
     { name: "Ownership", width: tier, className: "pl-7" },
-    ...leagues.map((league) => ({ name: leagueLabel(league), width: LEAGUE_WIDTH, right: true, className: "pl-3" })),
+    ...leagues.map((league, i) => ({
+      // The header stands for this league in every row.
+      name: <LeagueLabel league={league} at={options.map((_, row) => `${at}/options/${row}/leagues/${i}`)} />,
+      width: LEAGUE_WIDTH,
+      right: true,
+      className: "pl-3",
+    })),
   ] satisfies Column[];
   const minWidth = columns.reduce((sum, { width }) => sum + width, 0);
   // Bars start at zero; the longest is the highest expectation in the list.
@@ -57,8 +68,9 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
     >
       {!captain.eligible && (
         <p className="mb-3">
-          <Fact at={`${at}/captain/web_name`}>{captain.web_name}</Fact>, your GW{squad_as_of_gameweek} captain, is not
-          an option:{" "}
+          <Fact at={`${at}/captain/web_name`}>{captain.web_name}</Fact>, your{" "}
+          <Fact at={`${at}/squad_as_of_gameweek`}>GW{squad_as_of_gameweek}</Fact> captain, is{" "}
+          <Fact at={`${at}/captain/eligible`}>not an option</Fact>:{" "}
           <Fact at={`${at}/captain/ineligible_reason`}>{reasonOf(captain.ineligible_reason, gameweek)}</Fact>.
         </p>
       )}
@@ -76,8 +88,25 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
   );
 }
 
-const leagueLabel = ({ league_id, league_status }: CaptainOption["leagues"][number]) =>
-  `League ${league_id} ML-EO${league_status === "partial" ? ", partial" : ""}`;
+interface LeagueLabelProps {
+  league: CaptainOption["leagues"][number];
+  /** The pointers of the league, in each option it is shown for. */
+  at: string[];
+}
+
+function LeagueLabel({ league: { league_id, league_status }, at }: LeagueLabelProps) {
+  const each = (field: string) => at.map((league) => `${league}/${field}`).join(" ");
+  return (
+    <>
+      League <Fact at={each("league_id")}>{league_id}</Fact> ML-EO
+      {league_status === "partial" && (
+        <>
+          , <Fact at={each("league_status")}>partial</Fact>
+        </>
+      )}
+    </>
+  );
+}
 
 function reasonOf(reason: CurrentCaptain["ineligible_reason"], gameweek: number) {
   switch (reason) {
@@ -146,7 +175,7 @@ function OptionRow({ facts, squad, at: base, from, option, index, most }: Option
         <Fact at={`${at}/ownership_tier`}>{TIERS[option.ownership_tier]}</Fact>
       </Cell>
       {option.leagues.map((league, i) => (
-        <Cell key={league.league_id} label={leagueLabel(league)} className="col-span-6">
+        <Cell key={league.league_id} label={<LeagueLabel league={league} at={[`${at}/leagues/${i}`]} />} className="col-span-6">
           <Fact at={`${at}/leagues/${i}/ml_eo_pct`}>{percent(league.ml_eo_pct)}</Fact>{" "}
           <span className="text-small whitespace-nowrap text-muted-foreground desk:block">
             <Fact at={`${at}/leagues/${i}/ml_own_pct`}>{percent(league.ml_own_pct)}</Fact> own

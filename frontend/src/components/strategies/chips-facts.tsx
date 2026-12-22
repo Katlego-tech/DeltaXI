@@ -11,7 +11,12 @@ import type { FactsProps } from "./strategy-facts";
 export function ChipsFacts(props: FactsProps<Facts>) {
   const { facts, at } = props;
   const { gameweek, chips_count, chips_available, scan_through_gameweek } = facts;
-  if (chips_available.length === 0) return <Empty>You have no chips available in gameweek {gameweek}.</Empty>;
+  if (chips_available.length === 0) return (
+      <Empty>
+        You have <Fact at={`${at}/chips_count`}>no chips</Fact> available in gameweek{" "}
+        <Fact at={`${at}/gameweek`}>{gameweek}</Fact>.
+      </Empty>
+    );
   const chips = chips_count === 1 ? "chip" : "chips";
   return (
     <div className="min-w-0 space-y-8">
@@ -71,7 +76,11 @@ function SpecialGameweeks({ facts, squad, at, from, through }: FactsProps<Facts>
   return (
     <Section title="Blank and double gameweeks">
       <p className="text-muted-foreground">
-        {special.length === 0 ? <>No blank or double gameweek is scheduled up to {until}.</> : <>Scheduled up to {until}.</>}{" "}
+        {special.length === 0 ? (
+          <>
+            <Fact at={`${at}/special_gameweeks`}>No blank or double gameweek</Fact> is scheduled up to {until}.
+          </>
+        ) : <>Scheduled up to {until}.</>}{" "}
         <Fact at={`${at}/unscheduled_fixture_count`}>
           {unscheduled === 0
             ? "Every fixture has a gameweek."
@@ -91,7 +100,10 @@ function SpecialGameweeks({ facts, squad, at, from, through }: FactsProps<Facts>
 
 function Special({ row, squad, at, from }: Pick<FactsProps<Facts>, "squad" | "at" | "from"> & { row: SpecialGameweek }) {
   const { gameweek, kind, team_short_names, squad_player_ids, squad_player_count } = row;
-  const players = squad_player_ids.flatMap((id) => squad.players[id] ?? []);
+  const players = squad_player_ids.flatMap((id, place) => {
+    const player = squad.players[id];
+    return player ? [{ player, place }] : [];
+  });
   return (
     <li className="border-t border-rule py-3 first:border-t-0 desk:grid desk:grid-cols-[120px_minmax(0,1fr)] desk:gap-x-6">
       <p className={ROW_NAME}>
@@ -107,10 +119,12 @@ function Special({ row, squad, at, from }: Pick<FactsProps<Facts>, "squad" | "at
           </Fact>{" "}
           of your players
           {players.length > 0 && ": "}
-          {players.map((player, i) => (
+          {players.map(({ player, place }, i) => (
             <Fragment key={player.element_id}>
               {i > 0 && ", "}
-              <PlayerLink player={player} from={from} className="text-body text-foreground" />
+              <span data-fact={`${at}/squad_player_ids/${place} /squad/players/${player.element_id}/web_name`}>
+                <PlayerLink player={player} from={from} className="text-body text-foreground" />
+              </span>
             </Fragment>
           ))}
         </p>

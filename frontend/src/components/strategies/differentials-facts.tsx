@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CELL, Cell } from "@/components/shared/cell";
 import { FixtureRun, gameweeksOf, RunHeader } from "@/components/shared/fixture-run";
 import { Section } from "@/components/shared/section";
@@ -18,10 +19,20 @@ const FLAGS: Record<DifferentialFlag, [words: string, colours: string]> = {
 
 export function DifferentialsFacts(props: FactsProps<Facts>) {
   const { facts, squad, at } = props;
-  const { threshold, count, players } = facts;
-  if (players.length === 0) return <Empty>You own no differentials at {percent(threshold)} or less.</Empty>;
+  const { threshold, count, players, next_window_gameweeks } = facts;
+  if (players.length === 0) return (
+      <Empty>
+        You own <Fact at={`${at}/count`}>no differentials</Fact> at{" "}
+        <Fact at={`${at}/threshold`}>{percent(threshold)}</Fact> or less.
+      </Empty>
+    );
   const name = `Your ${count} ${count === 1 ? "differential" : "differentials"}`;
   const first = squad.players[players[0]!.element_id];
+  const next = (
+    <>
+      Next <Fact at={`${at}/next_window_gameweeks`}>{next_window_gameweeks}</Fact>
+    </>
+  );
   const columns: Column[] = [
     { name: "Player", width: 200 },
     { name: "Owned by", width: 64, right: true },
@@ -29,7 +40,7 @@ export function DifferentialsFacts(props: FactsProps<Facts>) {
     { name: "Exp. pts by FPL", width: 66, right: true },
     { name: first ? <RunHeader of={first} /> : "Fixtures", width: 280, className: "pl-[22px]" },
     { name: "Next 3 avg", width: 58, right: true },
-    { name: "Next 5 avg", width: 58, right: true },
+    { name: <>{next} avg</>, width: 58, right: true },
     { name: "Flags", width: 150, className: "pl-[22px]" },
   ];
   return (
@@ -45,14 +56,14 @@ export function DifferentialsFacts(props: FactsProps<Facts>) {
       </p>
       <FactsTable name={name} columns={columns} minWidth={924}>
         {players.map((player, i) => (
-          <DifferentialRow key={player.element_id} {...props} player={player} at={`${at}/players/${i}`} />
+          <DifferentialRow key={player.element_id} {...props} player={player} at={`${at}/players/${i}`} next={next} />
         ))}
       </FactsTable>
     </Section>
   );
 }
 
-function DifferentialRow({ player, squad, at, from }: FactsProps<Facts> & { player: DifferentialPlayer }) {
+function DifferentialRow({ player, squad, at, from, next }: FactsProps<Facts> & { player: DifferentialPlayer; next: ReactNode }) {
   const { status, flags, fixtures } = player;
   // The squad's facts say which gameweeks the run covers, a blank one included.
   const fixture_counts = squad.players[player.element_id]?.fixture_counts ?? {};
@@ -82,7 +93,7 @@ function DifferentialRow({ player, squad, at, from }: FactsProps<Facts> & { play
           {player.next3_avg_fdr}
         </Fact>
       </Cell>
-      <Cell label="Next 5" className="col-span-3">
+      <Cell label={next} className="col-span-3">
         <Fact at={`${at}/next5_avg_fdr`}>{player.next5_avg_fdr}</Fact>
       </Cell>
       <Cell label="Flags" className="col-span-6 desk:pl-[22px] desk:text-left">

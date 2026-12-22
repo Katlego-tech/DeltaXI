@@ -68,8 +68,10 @@ function Gap({ facts, at }: FactsProps<Facts>) {
           <p className="text-notice">League ownership has not been worked out for this league yet.</p>
         ) : (
           <p className={league_status === "partial" ? "text-notice" : undefined}>
-            League ownership as of GW{facts.squad_as_of_gameweek}, computed over {n_entries} of {expected_entries}{" "}
-            entries.
+            League ownership as of{" "}
+            <Fact at={`${at}/squad_as_of_gameweek`}>GW{facts.squad_as_of_gameweek}</Fact>, computed over{" "}
+            <Fact at={`${at}/n_entries`}>{n_entries}</Fact> of{" "}
+            <Fact at={`${at}/expected_entries`}>{expected_entries}</Fact> entries.
           </p>
         )}
       </div>
