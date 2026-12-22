@@ -434,9 +434,13 @@ def test_r1_invisible_and_control_characters(text: str) -> None:
         "Wirt\u0437 and Haaland have form 3.8.",  # Cyrillic ze
         "Haaland has form 3.8, \u0391lysson too.",  # Greek capital alpha
         "Haaland has form 3.8, \u4e2d.",
+        "Wi\u0280tz and Haaland have form 3.8.",  # Latin small capital R
+        "Haaland has form 3.8, like H\u0251\u0251land.",  # Latin alpha
+        "\uff28aaland has form 3.8.",  # full-width H
+        "Haaland has form 3.8, \u212aey too.",  # Kelvin sign
     ],
 )
-def test_r1_letters_of_another_script(text: str) -> None:
+def test_r1_look_alike_letters(text: str) -> None:
     assert rules(specific(text, FORM)) == ["R1"]
 
 
@@ -444,6 +448,13 @@ def test_r1_every_catalogue_name_is_written_in_accepted_characters() -> None:
     names = [n for p in CATALOGUE.players for n in (p.web_name, p.first_name, p.second_name)]
     for start in range(0, len(names), 5):
         assert "R1" not in rules(specific(", ".join(names[start : start + 5]), FORM))
+
+
+def test_every_catalogue_string_normalises_to_ascii_letters() -> None:
+    names = (CATALOGUE.player_names, CATALOGUE.team_names, CATALOGUE.team_short_names)
+    strings = [name for group in names for name, _ in group]
+    assert len(strings) > 675
+    assert [s for s in strings if not all(c.isascii() for c in s if c.isalpha())] == []
 
 
 def test_marks_without_a_combining_class_do_not_hide_a_name() -> None:
@@ -983,6 +994,14 @@ def test_r9_captain_is_not_backed_by_the_strategy_id() -> None:
 def test_r9_bench_is_backed_by_the_bench_count() -> None:
     assert check(specific("4 players sit on the bench.", "/counts/bench")) == []
     assert check(specific("11 players are on the bench.", "/counts/starters")) == [("R9", "bench")]
+
+
+def test_r9_bench_count_does_not_bench_a_named_player() -> None:
+    count, slot = "/counts/bench", f"{HAALAND}/squad_slot"
+    named = specific("Haaland sits with the 4 on the bench.", count, slot)
+    assert check(named) == [("R9", "bench")]
+    benched = specific("Tarkowski sits with the 4 on the bench.", count, f"{TARKOWSKI}/squad_slot")
+    assert check(benched) == []
 
 
 def test_r9_direction_must_match_the_sign() -> None:
