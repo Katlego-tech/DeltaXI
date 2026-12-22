@@ -256,9 +256,31 @@ def test_leading_the_league() -> None:
 
 
 def test_a_leader_never_chases() -> None:
-    """Even below any gap: the lead decides before the threshold does."""
-    _, verdict = tactics(invented_league(LEADING), minileague_chase_pts_per_gw="0.01")
+    """At a threshold of 0 even the leader's gap of 0 reaches it, so only the lead decides."""
+    facts, verdict = tactics(invented_league(LEADING), minileague_chase_pts_per_gw="0")
+    assert (facts.points_per_gw_needed, facts.chase_threshold) == ("0.00", "0.0")
     assert verdict.outcome == "on_track"
+    assert verdict.summary.startswith("You lead league 9001 by 11 points")
+
+
+@pytest.mark.parametrize(
+    ("other", "i_lead", "lead", "against", "text"),
+    [
+        (8003, True, 0, "second", "You lead league 9001 by 0 points with"),
+        (8001, False, None, "leader", "You are 0 points behind the leader of league 9001 with"),
+    ],
+)
+def test_level_at_the_top_the_lower_manager_id_leads(
+    other: int, i_lead: bool, lead: int | None, against: str, text: str
+) -> None:
+    league = invented_league(dict.fromkeys(sorted([ME, other]), 760))
+    for entry in league.entries:
+        entry.rank = 1
+    facts, verdict = tactics(league)
+    assert (facts.i_am_leader, facts.gap, facts.lead_over_second) == (i_lead, 0, lead)
+    assert (facts.leader_manager_id, facts.compared_against) == (min(ME, other), against)
+    assert verdict.outcome == "on_track"
+    assert verdict.summary.startswith(text)
 
 
 def test_the_only_entry_leads_without_a_rival() -> None:
