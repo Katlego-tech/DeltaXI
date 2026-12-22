@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ApiError, type ErrorCode } from "@/lib/api";
 import { dayTime } from "@/lib/format";
+import { leagueHref } from "@/lib/href";
 
 interface Explanation {
   title: string;
@@ -19,17 +20,26 @@ export const INVALID_ADDRESS = { title: "This address is not valid", link: TO_RE
 const LOAD_FAILED: Explanation = { title: "DeltaXI could not load this page", retry: true };
 
 /** What the page that failed was going to show. */
-type Subject = "report" | "strategies" | "leagues";
+type Subject = "report" | "strategies" | "leagues" | "player";
 
 const APPEARS: Record<Subject, string> = {
   report: "The report appears",
   strategies: "The strategies appear",
   leagues: "Your leagues appear",
+  player: "The player appears",
 };
 
-function explain(error: Error, subject: Subject): Explanation {
+const BEING_BUILT: Record<Subject, string> = {
+  report: "Your report is being built",
+  strategies: "Your strategies are being built",
+  leagues: "Your leagues are being built",
+  player: "The player’s data is being built",
+};
+
+function explain(error: Error, subject: Subject, gw: string | null): Explanation {
   if (!(error instanceof ApiError)) return LOAD_FAILED;
   const { code, details } = error;
+  const toLeague = { href: leagueHref(String(details.league_id), { gw }), label: "Go to the league" };
   switch (code as ErrorCode) {
     case "no_squad_yet":
       return { title: "No squad to show yet", body: noSquadReason(details, subject) };
@@ -61,7 +71,7 @@ function explain(error: Error, subject: Subject): Explanation {
     case "entry_not_in_league":
       return {
         title: "That entry is not in this league",
-        link: { href: `/leagues/${details.league_id}`, label: "Go to the league" },
+        link: toLeague,
       };
     case "player_not_found":
       return { title: "FPL has no player with this ID", link: TO_REPORT };
@@ -69,15 +79,23 @@ function explain(error: Error, subject: Subject): Explanation {
       return {
         title: `Entry ${details.entry_id}’s picks were not stored for gameweek ${details.gameweek}`,
         body: "There is nothing to compare.",
+        link: toLeague,
       };
     case "no_comparison_target":
       return { title: "You are the only entry in this league" };
     case "data_not_ready":
       return {
-        title: subject === "report" ? "Your report is being built" : `Your ${subject} are being built`,
+        title: BEING_BUILT[subject],
         body: error.retryAfter ? `This page tries again in ${error.retryAfter} seconds.` : undefined,
       };
     case "data_incomplete":
+      if (subject === "player") {
+        return {
+          title: "This player’s data is not stored yet",
+          body: `Missing: ${details.missing}. It appears after the next refresh. Until then nothing from another gameweek is shown in its place.`,
+          retry: true,
+        };
+      }
       return {
         title: "FPL data is missing a piece",
         body: `Missing: ${details.missing}. It is rebuilt at the next refresh.`,
@@ -111,14 +129,16 @@ function noSquadReason({ reason, next_deadline_time: deadline }: Record<string, 
 interface ErrorStateProps {
   error: Error;
   subject?: Subject;
+  /** The gameweek of the address, for links that stay inside a league. */
+  gw?: string | null;
   onRetry?: () => void;
   /** True while the page is being asked for again. */
   busy?: boolean;
 }
 
 /** Replaces the page body and keeps the shell. Switches on the error's code, never on its message. */
-export function ErrorState({ error, subject = "report", onRetry, busy = false }: ErrorStateProps) {
-  const { retry, ...panel } = explain(error, subject);
+export function ErrorState({ error, subject = "report", gw = null, onRetry, busy = false }: ErrorStateProps) {
+  const { retry, ...panel } = explain(error, subject, gw);
   return <ErrorPanel {...panel} onRetry={retry ? onRetry : undefined} busy={busy} />;
 }
 

@@ -43,6 +43,17 @@ describe("the squad table", () => {
     names.forEach((name, i) => expect(name.startsWith(order[i]!)).toBe(true));
   });
 
+  it("links each player to their own screen", async () => {
+    await showReport();
+    expect(within(row("Haaland")).getByRole("link", { name: "Haaland" })).toHaveAttribute("href", "/players/411");
+  });
+
+  it("keeps the gameweek of the address in those links", async () => {
+    mockApi({ "/report": { body: reportExample } });
+    renderWithQueries(<ReportScreen gw="13" />);
+    expect(await screen.findByRole("link", { name: "Haaland" })).toHaveAttribute("href", "/players/411?gw=13");
+  });
+
   it("heads every column", async () => {
     await showReport();
     const headers = screen.getAllByRole("columnheader").map((cell) => cell.textContent);

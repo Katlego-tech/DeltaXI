@@ -2,6 +2,7 @@ import { CELL } from "@/components/shared/cell";
 import { ExposureBar } from "@/components/shared/exposure-bar";
 import { Skeleton } from "@/components/shared/skeleton";
 import type { LeagueAssetOut } from "@/lib/api";
+import type { Origin } from "@/lib/href";
 import { cn } from "@/lib/utils";
 import { PlayerHeader, ShareCells } from "./player-cells";
 
@@ -14,14 +15,15 @@ interface RadarRowProps {
   asset: LeagueAssetOut;
   /** The scale shared by every bar on the page. */
   span: number;
+  from: Origin;
   /** The first of its group has the group's heading above it, and no rule. */
   first: boolean;
 }
 
-export function RadarRow({ asset, span, first }: RadarRowProps) {
+export function RadarRow({ asset, span, from, first }: RadarRowProps) {
   return (
     <tr role="row" className={cn(ROW, first && "border-t-0 desk:*:border-t-0")}>
-      <PlayerHeader player={asset} className={NAME} />
+      <PlayerHeader player={asset} from={from} className={NAME} />
       <ShareCells asset={asset} className={FIGURE} />
       <td role="cell" className={cn(CELL, EXPOSURE)}>
         <span className="sr-only desk:hidden">Net exposure, pp </span>

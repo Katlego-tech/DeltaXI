@@ -1,15 +1,24 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
-import { ColumnHeader, ROW_NAME } from "@/components/shared/cell";
+import { ColumnHeader } from "@/components/shared/cell";
+import { PlayerLink } from "@/components/shared/player-link";
 import { Section } from "@/components/shared/section";
 import { Skeleton } from "@/components/shared/skeleton";
 import { Button } from "@/components/ui/button";
 import { ApiError, type DifferentialsResponse, type EntryRef } from "@/lib/api";
 import { integer, multiplier, signedInteger } from "@/lib/format";
+import { squadHref, type Origin } from "@/lib/href";
 import { cn } from "@/lib/utils";
 import { useDifferentials } from "./use-leagues";
 
+interface LeaderComparisonProps {
+  id: string;
+  gw: string | null;
+  from: Origin;
+}
+
 /** A question of its own: when it fails, the radar beside it stays. */
-export function LeaderComparison({ id, gw }: { id: string; gw: string | null }) {
+export function LeaderComparison({ id, gw, from }: LeaderComparisonProps) {
   const { data, error, isFetching, refetch } = useDifferentials(id, gw);
   const against = data?.compared_against ?? (error instanceof ApiError ? error.details.compared_against : undefined);
   const leading = against === "second";
@@ -17,7 +26,12 @@ export function LeaderComparison({ id, gw }: { id: string; gw: string | null }) 
     <Section title={leading ? "You lead this league" : "You against the leader"}>
       {leading && <p className="-mt-1.5 mb-2.5 text-muted-foreground">Compared against second place</p>}
       {data ? (
-        <Comparison {...data} />
+        <>
+          <Comparison comparison={data} from={from} />
+          <Button asChild variant="secondary" className="mt-4 hover:bg-border">
+            <Link href={squadHref(id, data.rival_manager_id, gw)}>Compare both squads</Link>
+          </Button>
+        </>
       ) : error ? (
         <Failure error={error} onRetry={refetch} busy={isFetching} />
       ) : (
@@ -27,7 +41,12 @@ export function LeaderComparison({ id, gw }: { id: string; gw: string | null }) 
   );
 }
 
-function Comparison({ rival, me, rows }: DifferentialsResponse) {
+interface ComparisonProps {
+  comparison: DifferentialsResponse;
+  from: Origin;
+}
+
+function Comparison({ comparison: { rival, me, rows }, from }: ComparisonProps) {
   return (
     <>
       <dl className="mb-[18px]">
@@ -48,10 +67,10 @@ function Comparison({ rival, me, rows }: DifferentialsResponse) {
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ element_id, web_name, my_multiplier, rival_multiplier, delta }) => (
-              <tr key={element_id} className="*:h-[38px] *:border-t *:border-rule *:p-0">
-                <th scope="row" className={cn(ROW_NAME, "text-left")}>
-                  {web_name}
+            {rows.map(({ my_multiplier, rival_multiplier, delta, ...player }) => (
+              <tr key={player.element_id} className="*:h-[38px] *:border-t *:border-rule *:p-0">
+                <th scope="row" className="text-left font-normal">
+                  <PlayerLink player={player} from={from} />
                 </th>
                 <Figure>{multiplier(my_multiplier)}</Figure>
                 <Figure>{multiplier(rival_multiplier)}</Figure>

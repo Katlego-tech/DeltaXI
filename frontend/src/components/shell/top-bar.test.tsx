@@ -6,8 +6,11 @@ import meExample from "@/lib/__fixtures__/me.json";
 import { apiError, mockApi, renderWithQueries } from "@/test/render";
 import { TopBar } from "./top-bar";
 
-const route = vi.hoisted(() => ({ pathname: "/" }));
-vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
+const route = vi.hoisted(() => ({ pathname: "/", search: "" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => route.pathname,
+  useSearchParams: () => new URLSearchParams(route.search),
+}));
 
 const LINKS = [
   ["Report", "/"],
@@ -19,6 +22,7 @@ const mainNav = () => within(screen.getByRole("navigation", { name: "Main" }));
 
 beforeEach(() => {
   route.pathname = "/";
+  route.search = "";
   mockApi({ "/health": { body: healthExample }, "/me": { body: meExample } });
 });
 
@@ -36,8 +40,12 @@ describe("main navigation", () => {
     ["/strategies", "Strategies"],
     ["/strategies/captaincy", "Strategies"],
     ["/leagues/900/entries/102", "Leagues"],
-  ])("marks the destination that %s belongs to", (pathname, current) => {
-    route.pathname = pathname;
+    ["/players/411", "Report"],
+    ["/players/411?gw=12", "Report"],
+    ["/players/9008?league=900", "Leagues"],
+    ["/players/9008?league=nonsense", "Report"],
+  ])("marks the destination that %s belongs to", (address, current) => {
+    [route.pathname = "/", route.search = ""] = address.split("?");
     renderWithQueries(<TopBar />);
     const marked = mainNav().getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
     expect(marked.map((link) => link.textContent)).toEqual([current]);

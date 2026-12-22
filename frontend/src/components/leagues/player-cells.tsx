@@ -1,15 +1,22 @@
-import { CELL, Cell, ROW_NAME } from "@/components/shared/cell";
-import type { LeagueAssetOut, PlayerLabel } from "@/lib/api";
+import { CELL, Cell } from "@/components/shared/cell";
+import { PlayerLink } from "@/components/shared/player-link";
+import type { LeagueAssetOut } from "@/lib/api";
 import { multiplier, percent } from "@/lib/format";
+import type { Origin } from "@/lib/href";
+import { FIRST_BENCH_SLOT } from "@/lib/squad";
 import { cn } from "@/lib/utils";
 
-const FIRST_BENCH_SLOT = 12;
+interface PlayerHeaderProps {
+  player: LeagueAssetOut;
+  from: Origin;
+  className: string;
+}
 
-export function PlayerHeader({ player, className }: { player: PlayerLabel; className: string }) {
+export function PlayerHeader({ player, from, className }: PlayerHeaderProps) {
   return (
     <th role="rowheader" scope="row" className={cn(CELL, className)}>
       <span className="flex items-baseline gap-[7px]">
-        <span className={ROW_NAME}>{player.web_name}</span>{" "}
+        <PlayerLink player={player} from={from} />{" "}
         <span className="text-small whitespace-nowrap text-muted-foreground">
           {player.team_short_name} {player.position}
         </span>

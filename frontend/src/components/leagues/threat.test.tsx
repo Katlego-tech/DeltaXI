@@ -29,6 +29,12 @@ describe("the threat table", () => {
     expect(screen.getByText("1 player helps the league more than they help you.")).toBeVisible();
   });
 
+  it("links to the player, who then leads back to this view", async () => {
+    await showThreat();
+    const link = within(rows()[4]!).getByRole("link", { name: "P10" });
+    expect(link).toHaveAttribute("href", "/players/9010?league=900&view=threat");
+  });
+
   it("shows each field of a threat", async () => {
     await showThreat();
     const cells = within(rows()[4]!).getAllByRole("cell").map((cell) => cell.textContent);

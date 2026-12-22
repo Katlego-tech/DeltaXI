@@ -2,6 +2,7 @@ import { CELL, Cell } from "@/components/shared/cell";
 import { Skeleton } from "@/components/shared/skeleton";
 import type { LeagueAssetOut } from "@/lib/api";
 import { netExposure } from "@/lib/format";
+import type { Origin } from "@/lib/href";
 import { cn } from "@/lib/utils";
 import { ExposureGap } from "./exposure-gap";
 import { PlayerHeader, ShareCells } from "./player-cells";
@@ -14,10 +15,17 @@ const FIGURE = "col-span-3";
 const OWNERS = "col-span-4 desk:text-left";
 const GAP = "col-span-12 px-[7px] desk:px-0 desk:pl-12";
 
-export function ThreatRow({ asset, entries, scale }: { asset: LeagueAssetOut; entries: number; scale: number }) {
+interface ThreatRowProps {
+  asset: LeagueAssetOut;
+  entries: number;
+  scale: number;
+  from: Origin;
+}
+
+export function ThreatRow({ asset, entries, scale, from }: ThreatRowProps) {
   return (
     <tr role="row" className={ROW}>
-      <PlayerHeader player={asset} className={NAME} />
+      <PlayerHeader player={asset} from={from} className={NAME} />
       <Cell label="In the squad of" className={OWNERS}>
         {asset.owners_count} of {entries} entries
       </Cell>

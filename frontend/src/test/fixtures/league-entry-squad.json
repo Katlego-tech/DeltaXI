@@ -1,0 +1,41 @@
+{
+  "gameweek": 12, "generated_at": "2026-11-29T19:51:10Z", "status": "complete", "partial": null, "stale": null,
+  "league": {"league_id": 900, "name": "Invented league 900", "eligibility": "eligible", "size": 4, "size_cap": 100, "skip_reason": null, "analysed": true},
+  "rival": {"manager_id": 102, "entry_name": "Invented entry B", "player_name": "Invented manager B", "rank": 1, "total": 702, "active_chip": null},
+  "me": {"manager_id": 101, "entry_name": "Invented entry A", "player_name": "Invented manager A", "rank": 3, "total": 690, "active_chip": null},
+  "rival_picks": [
+    {"element_id": 9001, "web_name": "P01", "team_short_name": "INV", "position": "MID", "squad_slot": 1, "multiplier": 1, "is_captain": false, "is_vice_captain": true, "shared": true},
+    {"element_id": 9002, "web_name": "P02", "team_short_name": "INV", "position": "MID", "squad_slot": 2, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9003, "web_name": "P03", "team_short_name": "INV", "position": "MID", "squad_slot": 3, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9016, "web_name": "P16", "team_short_name": "INV", "position": "MID", "squad_slot": 4, "multiplier": 2, "is_captain": true, "is_vice_captain": false, "shared": false},
+    {"element_id": 9005, "web_name": "P05", "team_short_name": "INV", "position": "MID", "squad_slot": 5, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9006, "web_name": "P06", "team_short_name": "INV", "position": "MID", "squad_slot": 6, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9007, "web_name": "P07", "team_short_name": "INV", "position": "MID", "squad_slot": 7, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9008, "web_name": "P08", "team_short_name": "INV", "position": "MID", "squad_slot": 8, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9012, "web_name": "P12", "team_short_name": "INV", "position": "MID", "squad_slot": 9, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9010, "web_name": "P10", "team_short_name": "INV", "position": "MID", "squad_slot": 10, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9011, "web_name": "P11", "team_short_name": "INV", "position": "MID", "squad_slot": 11, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9013, "web_name": "P13", "team_short_name": "INV", "position": "MID", "squad_slot": 12, "multiplier": 0, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9017, "web_name": "P17", "team_short_name": "INV", "position": "MID", "squad_slot": 13, "multiplier": 0, "is_captain": false, "is_vice_captain": false, "shared": false},
+    {"element_id": 9019, "web_name": "P19", "team_short_name": "INV", "position": "MID", "squad_slot": 14, "multiplier": 0, "is_captain": false, "is_vice_captain": false, "shared": false},
+    {"element_id": 9004, "web_name": "P04", "team_short_name": "INV", "position": "MID", "squad_slot": 15, "multiplier": 0, "is_captain": false, "is_vice_captain": false, "shared": true}
+  ],
+  "my_picks": [
+    {"element_id": 9001, "web_name": "P01", "team_short_name": "INV", "position": "MID", "squad_slot": 1, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9002, "web_name": "P02", "team_short_name": "INV", "position": "MID", "squad_slot": 2, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9003, "web_name": "P03", "team_short_name": "INV", "position": "MID", "squad_slot": 3, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9004, "web_name": "P04", "team_short_name": "INV", "position": "MID", "squad_slot": 4, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9005, "web_name": "P05", "team_short_name": "INV", "position": "MID", "squad_slot": 5, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9006, "web_name": "P06", "team_short_name": "INV", "position": "MID", "squad_slot": 6, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9007, "web_name": "P07", "team_short_name": "INV", "position": "MID", "squad_slot": 7, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9008, "web_name": "P08", "team_short_name": "INV", "position": "MID", "squad_slot": 8, "multiplier": 2, "is_captain": true, "is_vice_captain": false, "shared": true},
+    {"element_id": 9009, "web_name": "P09", "team_short_name": "INV", "position": "MID", "squad_slot": 9, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": false},
+    {"element_id": 9010, "web_name": "P10", "team_short_name": "INV", "position": "MID", "squad_slot": 10, "multiplier": 1, "is_captain": false, "is_vice_captain": true, "shared": true},
+    {"element_id": 9011, "web_name": "P11", "team_short_name": "INV", "position": "MID", "squad_slot": 11, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9012, "web_name": "P12", "team_short_name": "INV", "position": "MID", "squad_slot": 12, "multiplier": 0, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9013, "web_name": "P13", "team_short_name": "INV", "position": "MID", "squad_slot": 13, "multiplier": 0, "is_captain": false, "is_vice_captain": false, "shared": true},
+    {"element_id": 9014, "web_name": "P14", "team_short_name": "INV", "position": "MID", "squad_slot": 14, "multiplier": 0, "is_captain": false, "is_vice_captain": false, "shared": false},
+    {"element_id": 9015, "web_name": "P15", "team_short_name": "INV", "position": "MID", "squad_slot": 15, "multiplier": 0, "is_captain": false, "is_vice_captain": false, "shared": false}
+  ],
+  "shared_element_ids": [9001, 9002, 9003, 9004, 9005, 9006, 9007, 9008, 9010, 9011, 9012, 9013]
+}

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import type { View } from "@/components/leagues/league-href";
 import { LeagueScreen } from "@/components/leagues/league-screen";
-import { VIEW_TITLES } from "@/components/leagues/league-tabs";
+import { firstOf, VIEW_TITLES, type View } from "@/lib/href";
 
 type Props = PageProps<"/leagues/[id]">;
 
@@ -14,8 +13,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 
 export default async function LeaguePage(props: Props) {
   const { id } = await props.params;
-  const { gw: asked } = await props.searchParams;
-  const gw = (Array.isArray(asked) ? asked[0] : asked) ?? null;
+  const gw = firstOf((await props.searchParams).gw);
   // Another league or gameweek starts afresh; the other view of the same one does not.
   return <LeagueScreen key={`${id} ${gw}`} id={id} gw={gw} view={await viewOf(props)} />;
 }

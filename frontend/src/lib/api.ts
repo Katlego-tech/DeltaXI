@@ -297,6 +297,54 @@ export interface DifferentialsResponse extends Envelope {
   rows: DifferentialRowOut[];         // metrics.md §5.8 order; [] when every multiplier is equal
 }
 
+export interface ComparedEntry extends EntryRef { active_chip: ChipName | null }   // ManagerGameweek.active_chip for the gameweek
+export interface ComparedPick extends PlayerLabel {
+  element_id: number;
+  squad_slot: number;                 // 1-11 XI, 12-15 bench
+  multiplier: number;                 // GameweekPick.multiplier as FPL returned it at the deadline
+  is_captain: boolean; is_vice_captain: boolean;
+  shared: boolean;                    // the other manager also has this element anywhere in their 15
+}
+export interface RivalSquadResponse extends Envelope {
+  generated_at: ISODateTime;          // finished_at of the league run that stored the rival's picks
+  gameweek: number;
+  league: LeagueRef;
+  rival: ComparedEntry;
+  me: ComparedEntry;
+  rival_picks: ComparedPick[];        // 15, ascending squad_slot
+  my_picks: ComparedPick[];           // 15, ascending squad_slot
+  shared_element_ids: number[];       // ascending; the elements in both squads
+}
+
+/** What FPL says about any player, in my squad or not: the fields of `PlayerFacts` that need no squad. */
+export type PlayerProfile = Omit<
+  PlayerFacts,
+  | "squad_slot" | "multiplier" | "is_captain" | "is_vice_captain"
+  | "fixtures" | "fixture_counts" | "next3_avg_fdr" | "next5_avg_fdr" | "prev5_avg_fdr"
+>;
+export interface LeagueOwner extends EntryRef {
+  multiplier: number; squad_slot: number; is_captain: boolean; is_vice_captain: boolean;   // GameweekPick
+  is_me: boolean;
+}
+export interface PlayerLeagueView {
+  league: LeagueRef;                  // eligible leagues with metrics only; order league_id ascending
+  gameweek: number;                   // G
+  computed_at: ISODateTime;           // LeagueMetrics.computed_at
+  metrics_status: "complete" | "partial";
+  n_entries: number; expected_entries: number; missing_entry_ids: number[];
+  asset: LeagueAssetMetric | null;    // null when no entry holds the player
+  owners: LeagueOwner[];              // order: multiplier desc, rank asc, manager_id asc; [] when asset is null
+}
+export interface PlayerResponse extends Envelope {
+  generated_at: ISODateTime;          // PlayerGameweekSnapshot.captured_at
+  gameweek: number;                   // snapshot gameweek
+  squad_as_of_gameweek: number;       // G, or the last ingested squad's gameweek while the new one is awaited
+  player: PlayerProfile;
+  in_my_squad: boolean;
+  squad_facts: PlayerFacts | null;    // null when not in my squad, and also when no stored report has them
+  leagues: PlayerLeagueView[];
+}
+
 /** The codes this version knows. The contract types `code` as a string, so others may arrive. */
 export type ErrorCode =
   | "not_found"
@@ -412,3 +460,14 @@ export const getOverview = (id: string, gw: string | null, signal?: AbortSignal)
 /** Where I differ from the leader, or from second place when I lead. */
 export const getDifferentials = (id: string, gw: string | null, signal?: AbortSignal) =>
   apiGet<DifferentialsResponse>(forGameweek(`/leagues/${encodeURIComponent(id)}/differentials`, gw), signal);
+
+/** My squad beside that of another entry of the league. */
+export const getRivalSquad = (id: string, entryId: string, gw: string | null, signal?: AbortSignal) =>
+  apiGet<RivalSquadResponse>(
+    forGameweek(`/leagues/${encodeURIComponent(id)}/entries/${encodeURIComponent(entryId)}/squad`, gw),
+    signal,
+  );
+
+/** Any player, with my squad's facts about them and who has them in my leagues. */
+export const getPlayer = (elementId: string, signal?: AbortSignal) =>
+  apiGet<PlayerResponse>(`/players/${encodeURIComponent(elementId)}`, signal);

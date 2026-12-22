@@ -1,7 +1,5 @@
 import Link from "next/link";
-import { leagueHref, type View } from "./league-href";
-
-export const VIEW_TITLES: Record<View, string> = { radar: "Differential radar", threat: "Threat table" };
+import { leagueHref, VIEW_TITLES, type View } from "@/lib/href";
 
 /** The two views are links, so each has an address. */
 export function LeagueTabs({ id, view, gw }: { id: string; view: View; gw: string | null }) {
