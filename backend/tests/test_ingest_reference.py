@@ -85,6 +85,11 @@ def when(text: str | None) -> datetime | None:
     return None if text is None else datetime.fromisoformat(text)
 
 
+async def snapshots_by_key(db: AsyncSession) -> dict[tuple[int, int], dict[str, Any]]:
+    rows = await stored(db, PlayerGameweekSnapshot)
+    return {(row.player_id, row.gameweek): row.model_dump() for row in rows}
+
+
 def edited_bootstrap(**element: Any) -> httpx.Response:
     """The recorded bootstrap with the first player changed."""
     first, *others = BOOTSTRAP["elements"]
@@ -220,14 +225,14 @@ async def test_a_bootstrap_cached_before_a_deadline_is_not_filed_after_it(
     deadline = datetime(2026, 12, 26, 11, 0, tzinfo=UTC)  # of gameweek 17
     clock.now += (deadline - clock.utc_now()).total_seconds() - 3600
     await refresh()
-    before = [row.model_dump() for row in await stored(db, PlayerGameweekSnapshot)]
-    assert {row["gameweek"] for row in before} == {17}
+    before = await snapshots_by_key(db)
+    assert {gameweek for _, gameweek in before} == {17}
 
     clock.now += 7200
     run = await refresh()
     assert fpl.paths == BOTH  # the second refresh used the cached copy
     assert (run.status, run.gameweek) == (RunStatus.complete, 17)
-    assert [row.model_dump() for row in await stored(db, PlayerGameweekSnapshot)] == before
+    assert await snapshots_by_key(db) == before
 
 
 # --- Running it again ---
@@ -342,10 +347,10 @@ async def test_a_failure_leaves_the_last_good_rows_alone(
     db: AsyncSession, refresh: Refresh, fpl: FakeFpl
 ) -> None:
     await refresh()
-    before = [row.model_dump() for row in await stored(db, PlayerGameweekSnapshot)]
+    before = await snapshots_by_key(db)
     fpl.queue = [edited_bootstrap(now_cost=1), httpx.Response(403)]
     assert (await refresh(force=True)).status == RunStatus.failed
-    assert [row.model_dump() for row in await stored(db, PlayerGameweekSnapshot)] == before
+    assert await snapshots_by_key(db) == before
 
 
 @pytest.mark.parametrize("change", [{"status": "z"}, {"element_type": 9}])
