@@ -121,12 +121,16 @@ def session(engine: Engine) -> Iterator[Session]:
 def environment(
     monkeypatch: pytest.MonkeyPatch, engine: Engine, database_url: str, redis_url: str
 ) -> pytest.MonkeyPatch:
-    """Environment variables for a healthy app without a Claude key. Tests override from here."""
+    """Environment variables for a healthy app without a Claude key. Tests override from here.
+
+    The scheduler is off: a test that wants it turns it on.
+    """
     for name in ("DELTAXI_ENTRY_ID", "DELTAXI_LEAGUE_SIZE_CAP", "DELTAXI_CORS_ORIGIN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setenv("DELTAXI_DATABASE_URL", database_url)
     monkeypatch.setenv("DELTAXI_REDIS_URL", redis_url)
+    monkeypatch.setenv("DELTAXI_SCHEDULER_ENABLED", "false")
     return monkeypatch
 
 
