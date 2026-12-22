@@ -8,6 +8,11 @@ from typing import Any
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
+from conftest import run_alembic
+from sqlalchemy import Connection, Engine, create_engine, make_url, text
+from sqlalchemy.exc import DataError, IntegrityError
+from sqlmodel import Session, SQLModel, select
+
 from app.models import (
     ChipName,
     ChipPlay,
@@ -28,10 +33,6 @@ from app.models import (
     StrategyResult,
     Team,
 )
-from conftest import run_alembic
-from sqlalchemy import Connection, Engine, create_engine, make_url, text
-from sqlalchemy.exc import DataError, IntegrityError
-from sqlmodel import Session, SQLModel, select
 
 NOW = datetime(2026, 11, 29, 19, 55, tzinfo=UTC)
 ME = 101
