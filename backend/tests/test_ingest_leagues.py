@@ -868,11 +868,22 @@ async def test_the_command_needs_my_squad_first(
     assert fpl.requests == []
 
 
+@pytest.mark.parametrize("gameweek", [G + 1, 99, 0])
 async def test_a_gameweek_that_is_not_live_is_explained(
-    command: Callable[..., Any], fpl: FakeFpl, capsys: pytest.CaptureFixture[str]
+    db: AsyncSession,
+    command: Callable[..., Any],
+    fpl: FakeFpl,
+    capsys: pytest.CaptureFixture[str],
+    gameweek: int,
 ) -> None:
-    assert await command(["ingest-leagues", "--gw", "16"]) == 1
-    assert "gameweek 16 is not live" in capsys.readouterr().err
+    tables = (MiniLeague, IngestionRun, LeagueEntry, Manager, GameweekPick)
+    before = [await dumped(db, table) for table in tables]
+    fpl.queue = [ok({**ENTRY, "leagues": {"classic": []}})]
+    assert await command(["ingest-leagues", "--gw", str(gameweek)]) == 1
+    printed = capsys.readouterr()
+    assert (printed.out, printed.err) == ("", f"gameweek {gameweek} is not live\n")
+    assert fpl.requests == []
+    assert [await dumped(db, table) for table in tables] == before
 
 
 async def test_an_earlier_gameweek_without_standings_is_explained(
