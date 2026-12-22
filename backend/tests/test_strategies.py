@@ -1268,17 +1268,22 @@ def test_registry() -> None:
         get_strategy("momentum")
 
 
+def expected_hash(facts: dict[str, Any], verdict: dict[str, Any]) -> str:
+    """The hash as the design words it, without the code under test."""
+    text = json.dumps(
+        {"facts": facts, "verdict": verdict},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def test_run_all_reproduces_every_worked_example_and_its_hash() -> None:
     drafts = run_all(context())
     assert [(d.strategy_id, dump(d.facts), dump(d.verdict)) for d in drafts] == WORKED
     for draft, (_, facts, verdict) in zip(drafts, WORKED, strict=True):
-        text = json.dumps(
-            {"facts": facts, "verdict": verdict},
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-        )
-        assert draft.facts_hash == hashlib.sha256(text.encode()).hexdigest()
+        assert draft.facts_hash == expected_hash(facts, verdict)
         assert draft.league_id is None
 
 
