@@ -35,6 +35,7 @@ from app.db import create_engine, open_session
 from app.main import create_app
 from app.models import (
     Gameweek,
+    IngestionRun,
     Manager,
     NarrativeStatus,
     PlayerGameweekSnapshot,
@@ -308,6 +309,19 @@ async def test_after_a_deadline_the_last_report_waits_for_the_new_squad(
     assert (await stale_of())["reason"] == "awaiting_ingest"
 
 
+async def test_the_wait_is_dated_from_the_last_squad_not_from_the_oldest_run(
+    report: Report, session: Session, now: datetime
+) -> None:
+    for run in session.exec(select(IngestionRun).where(IngestionRun.kind == RunKind.reference)):
+        run.started_at = now - 5 * HOUR - timedelta(seconds=30)
+        run.finished_at = now - 5 * HOUR
+    session.commit()
+    set_deadlines(session, now, passed=GW)
+    stale = await stale_of()
+    assert stale["reason"] == "awaiting_ingest"
+    assert_age(stale, now - 3 * HOUR)  # the entry run, though the reference run is older
+
+
 @pytest.mark.parametrize(("hours", "status"), [(23, "complete"), (25, "stale")])
 async def test_player_data_older_than_a_day_is_overdue(
     session: Session, writer: AsyncSession, now: datetime, hours: int, status: str
@@ -435,7 +449,15 @@ async def test_a_report_that_could_not_be_built(
 
 @pytest.mark.parametrize(
     ("query", "param"),
-    [("gw=0", "gw"), ("gw=39", "gw"), ("gw=abc", "gw"), ("narrative=perhaps", "narrative")],
+    [
+        ("gw=0", "gw"),
+        ("gw=39", "gw"),
+        ("gw=abc", "gw"),
+        ("narrative=perhaps", "narrative"),
+        ("narrative=1", "narrative"),
+        ("narrative=yes", "narrative"),
+        ("narrative=True", "narrative"),
+    ],
 )
 async def test_invalid_parameters(environment: pytest.MonkeyPatch, query: str, param: str) -> None:
     response = await get(f"{REPORT}?{query}")

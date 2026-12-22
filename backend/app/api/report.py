@@ -1,7 +1,7 @@
 """GET /report: the stored facts and flags about my squad for the next gameweek."""
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
 from sqlmodel import select
@@ -50,7 +50,7 @@ async def get_report(
     request: Request,
     upstream_down: UpstreamDownDep,
     gw: Annotated[int | None, Query(ge=1, le=LAST_GAMEWEEK)] = None,
-    narrative: bool = True,
+    narrative: Literal["true", "false"] = "true",
 ) -> ReportResponse:
     now = datetime.now(UTC).replace(microsecond=0)
     async with open_session(request.app.state.engine) as session:
@@ -92,7 +92,7 @@ async def get_report(
             facts=facts,
             counts=report_counts(facts),
             narrative=await _narrative_block(
-                session, row, requested=narrative, settings=request.app.state.settings
+                session, row, requested=narrative == "true", settings=request.app.state.settings
             ),
         )
 
@@ -144,7 +144,9 @@ async def _narrative_block(
             row.summary_status = NarrativeStatus.unavailable_no_key
             await session.commit()
         return _absent("no_key")
-    # T026 replaces this return with the checks that lead to a generated summary.
+    # T026 replaces this return with checks 4 to 8 of the narrative request path, and adds checks
+    # 1 (stored summary) and 2 (generation in flight) above the no-key branch, so that a request
+    # made without a key never overwrites a stored or running summary.
     return _absent("not_requested")
 
 
