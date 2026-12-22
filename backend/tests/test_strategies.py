@@ -1,4 +1,6 @@
-"""The five squad-only strategies, checked against the worked examples of the strategy design.
+"""The strategies on the worked squad, checked against the worked examples of the strategy design.
+
+Mini-league tactics has no league here, so it says so; `test_strategy_minileague` gives it some.
 
 Real data: every player, fixture, team and chip window (FPL responses fetched 2026-11-29) and the
 values of the 15 squad players. Constructed: the squad itself and its manager. Every variant built
@@ -42,11 +44,9 @@ from app.strategies import (
     PlayerView,
     StrategyContext,
     StrategyFacts,
-    StrategyResultDraft,
     Thresholds,
     Verdict,
     VerdictOutcome,
-    facts_hash,
     get_strategy,
     run_all,
 )
@@ -66,7 +66,7 @@ HOLDINGS = json.loads((FIXTURES_DIR / "report/holdings_worked_example.json").rea
 
 G, GW = 12, 13
 FETCHED = datetime(2026, 11, 29, 19, 50, tzinfo=UTC)
-IDS = ["template", "differentials", "fixture_swings", "captaincy", "chips"]
+IDS = ["template", "differentials", "fixture_swings", "captaincy", "chips", "minileague"]
 HEADER = {"gameweek": GW, "squad_as_of_gameweek": G}
 
 RAYA, DE_CUYPER, ROBERTSON, BRANTHWAITE, VUSKOVIC, ROGERS = 1, 115, 502, 230, 504, 40
@@ -1231,12 +1231,20 @@ def test_a_special_gameweek_matters_without_squad_players_in_it() -> None:
 
 # --- Running them all ---
 
+NEEDS_LEAGUE_FACTS = {"strategy_id": "minileague", **HEADER, "missing": ["league"]}
+NEEDS_LEAGUE_VERDICT = {
+    "strategy_id": "minileague",
+    "outcome": "needs_league_data",
+    "summary": "Mini-league tactics needs league data: no private league has been ingested yet.",
+    "fact_refs": ["/missing/0"],
+}
 WORKED: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
     ("template", TEMPLATE_FACTS, TEMPLATE_VERDICT),
     ("differentials", DIFFERENTIALS_FACTS, DIFFERENTIALS_VERDICT),
     ("fixture_swings", SWINGS_FACTS, SWINGS_VERDICT),
     ("captaincy", CAPTAINCY_FACTS, CAPTAINCY_VERDICT),
     ("chips", CHIPS_FACTS, CHIPS_VERDICT),
+    ("minileague", NEEDS_LEAGUE_FACTS, NEEDS_LEAGUE_VERDICT),
 ]
 
 
@@ -1248,6 +1256,12 @@ def test_registry() -> None:
         ("fixture_swings", "Fixture swings", squad_only, False),
         ("captaincy", "Captaincy", squad_only, True),
         ("chips", "Chip timing", squad_only, False),
+        (
+            "minileague",
+            "Mini-league tactics",
+            frozenset({DataNeed.squad, DataNeed.league}),
+            True,
+        ),
     ]
     assert [get_strategy(strategy_id) for strategy_id in IDS] == list(REGISTRY)
     with pytest.raises(KeyError):
@@ -1328,67 +1342,16 @@ def test_one_failure_leaves_the_others(
     assert "constructed failure" in caplog.text
 
 
-class LeagueFacts(StrategyFacts):
-    league_id: int
+class OtherFacts(StrategyFacts):
+    """Not the facts of any strategy."""
 
 
-class PerLeague:
-    """A test strategy that needs a league. Mini-league tactics (T036) will be the real one."""
-
-    id = "per_league"
-    title = "Mini-league tactics"
-    needs = frozenset({DataNeed.squad, DataNeed.league})
-    uses_league_if_available = True
-
-    def detect(self, ctx: StrategyContext) -> StrategyFacts:
-        assert ctx.league is not None
-        return LeagueFacts(strategy_id=self.id, **HEADER, league_id=ctx.league.league.id)
-
-    def verdict(self, facts: StrategyFacts) -> Verdict:
-        if isinstance(facts, NeedsDataFacts):
-            return strategies.needs_data_verdict(self.title, facts)
-        return Verdict(
-            strategy_id=self.id, outcome=VerdictOutcome.on_track, summary="", fact_refs=[]
-        )
-
-
-def per_league(
-    monkeypatch: pytest.MonkeyPatch, leagues: list[LeagueContext]
-) -> list[StrategyResultDraft]:
-    monkeypatch.setattr(strategies, "REGISTRY", (*REGISTRY, PerLeague()))
-    drafts = run_all(context(leagues=leagues))
-    assert [draft.strategy_id for draft in drafts[:5]] == IDS
-    return drafts[5:]
-
-
-def test_a_strategy_that_needs_a_league_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    (draft,) = per_league(monkeypatch, [])
-    assert draft.league_id is None
-    assert dump(draft.facts) == {"strategy_id": "per_league", **HEADER, "missing": ["league"]}
-    assert dump(draft.verdict) == {
-        "strategy_id": "per_league",
-        "outcome": "needs_league_data",
-        "summary": "Mini-league tactics needs league data: "
-        "no private league has been ingested yet.",
-        "fact_refs": ["/missing/0"],
-    }
-    assert draft.facts_hash == facts_hash(draft.facts, draft.verdict)
-
-
-def test_a_strategy_that_needs_a_league_runs_once_per_league(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    drafts = per_league(monkeypatch, [league(9002, {}), league(9001, {})])
-    assert [draft.league_id for draft in drafts] == [9001, 9002]
-    assert [dump(draft.facts)["league_id"] for draft in drafts] == [9001, 9002]
-
-
-@pytest.mark.parametrize("strategy", REGISTRY, ids=IDS)
+@pytest.mark.parametrize("strategy", REGISTRY, ids=lambda strategy: strategy.id)
 def test_every_verdict_accepts_missing_data_and_refuses_other_facts(strategy: Any) -> None:
     missing = NeedsDataFacts(strategy_id=strategy.id, **HEADER, missing=[DataNeed.league])
     assert strategy.verdict(missing).outcome == VerdictOutcome.needs_league_data
     with pytest.raises(TypeError):
-        strategy.verdict(LeagueFacts(strategy_id=strategy.id, **HEADER, league_id=9001))
+        strategy.verdict(OtherFacts(strategy_id=strategy.id, **HEADER))
 
 
 # --- Settings ---
