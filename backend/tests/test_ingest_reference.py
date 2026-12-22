@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 import pytest
-from fake_fpl import FETCHED_AT, FakeClock, FakeFpl, ok, recorded
+from fake_fpl import FETCHED_AT, RESPONSE_SECONDS, FakeClock, FakeFpl, ok, recorded
 from ingest_rows import stored, when
 from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
@@ -74,6 +74,11 @@ async def counts(db: AsyncSession) -> dict[str, int]:
         table.__name__: (await db.exec(select(func.count()).select_from(table))).one()
         for table in REFERENCE_TABLES
     }
+
+
+async def snapshots_by_key(db: AsyncSession) -> dict[tuple[int, int], dict[str, Any]]:
+    rows = await stored(db, PlayerGameweekSnapshot)
+    return {(row.player_id, row.gameweek): row.model_dump() for row in rows}
 
 
 def edited_bootstrap(**element: Any) -> httpx.Response:
@@ -182,7 +187,7 @@ async def test_teams_gameweeks_chips_and_fixtures_hold_what_fpl_sent(
 
 
 @pytest.mark.parametrize(
-    ("moment", "current", "described"),
+    ("fetched_at", "current", "described"),
     [
         (datetime(2026, 8, 1, tzinfo=UTC), None, 1),  # before the season's first deadline
         (datetime(2026, 12, 26, 11, 0, tzinfo=UTC), 17, 18),  # exactly at a deadline
@@ -191,16 +196,34 @@ async def test_teams_gameweeks_chips_and_fixtures_hold_what_fpl_sent(
 )
 async def test_snapshots_describe_the_next_gameweek(
     db: AsyncSession,
-    client: FplClient,
-    redis: Redis,
-    moment: datetime,
+    refresh: Refresh,
+    clock: FakeClock,
+    fetched_at: datetime,
     current: int | None,
     described: int,
 ) -> None:
-    run = await refresh_reference(db, client, TtlCache(redis), now=lambda: moment)
+    clock.now += (fetched_at - clock.utc_now()).total_seconds() - RESPONSE_SECONDS
+    run = await refresh()
     assert (run.status, run.gameweek) == (RunStatus.complete, current)
     snapshots = await stored(db, PlayerGameweekSnapshot)
+    assert {snapshot.captured_at for snapshot in snapshots} == {fetched_at}
     assert {snapshot.gameweek for snapshot in snapshots} == {described}
+
+
+async def test_a_bootstrap_cached_before_a_deadline_is_not_filed_after_it(
+    db: AsyncSession, refresh: Refresh, clock: FakeClock, fpl: FakeFpl
+) -> None:
+    deadline = datetime(2026, 12, 26, 11, 0, tzinfo=UTC)  # of gameweek 17
+    clock.now += (deadline - clock.utc_now()).total_seconds() - 3600
+    await refresh()
+    before = await snapshots_by_key(db)
+    assert {gameweek for _, gameweek in before} == {17}
+
+    clock.now += 7200
+    run = await refresh()
+    assert fpl.paths == BOTH  # the second refresh used the cached copy
+    assert (run.status, run.gameweek) == (RunStatus.complete, 17)
+    assert await snapshots_by_key(db) == before
 
 
 # --- Running it again ---
@@ -315,10 +338,10 @@ async def test_a_failure_leaves_the_last_good_rows_alone(
     db: AsyncSession, refresh: Refresh, fpl: FakeFpl
 ) -> None:
     await refresh()
-    before = [row.model_dump() for row in await stored(db, PlayerGameweekSnapshot)]
+    before = await snapshots_by_key(db)
     fpl.queue = [edited_bootstrap(now_cost=1), httpx.Response(403)]
     assert (await refresh(force=True)).status == RunStatus.failed
-    assert [row.model_dump() for row in await stored(db, PlayerGameweekSnapshot)] == before
+    assert await snapshots_by_key(db) == before
 
 
 @pytest.mark.parametrize("change", [{"status": "z"}, {"element_type": 9}])
@@ -329,6 +352,17 @@ async def test_a_value_the_model_does_not_know_fails_loudly(
     run = await refresh()
     assert run.status == RunStatus.failed
     assert run.error is not None and str(next(iter(change.values()))) in run.error
+    assert await counts(db) == NOTHING
+
+
+async def test_a_chip_the_model_does_not_know_fails_loudly(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    first, *others = BOOTSTRAP["chips"]
+    fpl.queue = [ok({**BOOTSTRAP, "chips": [{**first, "name": "mystery"}, *others]})]
+    run = await refresh()
+    assert run.status == RunStatus.failed
+    assert run.error is not None and "mystery" in run.error
     assert await counts(db) == NOTHING
 
 

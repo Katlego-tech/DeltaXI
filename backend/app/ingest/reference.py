@@ -73,7 +73,7 @@ async def refresh_reference(
         # The gameweeks stored before this run may be old, or none at all.
         run.gameweek = current_event(bootstrap.events, now())
         with known_values():
-            groups = _bootstrap_rows(bootstrap, now())
+            groups = _bootstrap_rows(bootstrap)
         if fixtures is not None and fixtures_fetched_at is not None:
             groups.append(_fixture_rows(fixtures, fixtures_fetched_at))
         for rows in groups:
@@ -93,15 +93,16 @@ async def _fixtures_are_fresh(cache: TtlCache, bootstrap: FetchedBootstrap) -> b
     return fetched is not None and datetime.fromisoformat(fetched.decode()) >= bootstrap.fetched_at
 
 
-def _bootstrap_rows(bootstrap: FetchedBootstrap, now: datetime) -> list[list[SQLModel]]:
+def _bootstrap_rows(bootstrap: FetchedBootstrap) -> list[list[SQLModel]]:
     """The rows of each table, in an order that satisfies the foreign keys.
 
     Raises `ValueError` for a position, status or chip that the model has no name for.
     """
     fetched_at = bootstrap.fetched_at
-    # Snapshots describe the run-up to the next deadline. After the last one, the last gameweek.
-    ahead = [event.id for event in bootstrap.events if event.deadline_time > now]
-    described = min(ahead) if ahead else current_event(bootstrap.events, now)
+    # Snapshots describe the run-up to the first deadline after the fetch, not after this run: a
+    # cached body may be older than a deadline that has passed. After the last, the last gameweek.
+    ahead = [event.id for event in bootstrap.events if event.deadline_time > fetched_at]
+    described = min(ahead) if ahead else current_event(bootstrap.events, fetched_at)
     if described is None:
         raise RunFailed("FPL sent no gameweeks")
     return [
