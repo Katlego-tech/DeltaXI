@@ -18,8 +18,6 @@ from typing import Any
 import httpx
 import httpx2
 import pytest
-from app.narrative.client import Narrator
-from app.narrative.report_summary import report_payload
 from conftest import running
 from fake_claude import MODEL, THINKING, USAGE_COST, FakeClaude, failure, message, refusal
 from sqlmodel import Session
@@ -33,6 +31,8 @@ from app.db import create_engine, open_session
 from app.main import create_app
 from app.models import NarrativeStatus, PlayerGameweekSnapshot, Report, StrategyResult
 from app.narrative import prompts
+from app.narrative.client import Narrator
+from app.narrative.report_summary import report_payload
 from app.report.facts import SquadFacts
 
 type Json = dict[str, Any]
@@ -583,9 +583,9 @@ async def test_a_summary_the_new_facts_contradict_is_not_carried(
     app: App, writer: AsyncSession
 ) -> None:
     await app.generate(message(GOOD))
-    await change_facts(app, writer, 411, form=Decimal("9.9"))
+    await change_facts(app, writer, 411, form=Decimal("9.9"), ep_next=Decimal("9.9"))
     fresh: Json = copy.deepcopy(GOOD)
-    fresh["sentences"][0]["text"] = fresh["sentences"][0]["text"].replace("form 3.8", "form 9.9")
+    fresh["sentences"][0]["text"] = fresh["sentences"][0]["text"].replace("3.8", "9.9")
     row = await app.generate(message(fresh))
     assert (row.summary, row.summary_carried_from) == (fresh, None)
 

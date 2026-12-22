@@ -1,13 +1,14 @@
 """GET /report: the stored facts and flags about my squad for the next gameweek."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, FastAPI, Query, Request, Response
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.config import Settings
 from app.db import open_session
 from app.errors import ApiError
 from app.freshness import (
@@ -19,7 +20,9 @@ from app.freshness import (
     status_of,
 )
 from app.gameweeks import current_gameweek, next_deadline
-from app.models import IngestionRun, Manager, NarrativeStatus, Report, RunKind
+from app.models import IngestionRun, Manager, RunKind
+from app.narrative.client import Narrator
+from app.narrative.report_summary import narrative_block
 from app.report.facts import (
     LAST_GAMEWEEK,
     IncompleteData,
@@ -27,10 +30,19 @@ from app.report.facts import (
     SquadFacts,
     report_counts,
 )
-from app.schemas import Envelope, NarrativeReason, ReportNarrative, UtcDateTime
+from app.schemas import Envelope, ReportNarrative, UtcDateTime
 from app.snapshots import read_report
 
-router = APIRouter()
+
+@asynccontextmanager
+async def _narration(app: FastAPI) -> AsyncIterator[None]:
+    """Runs inside the app's own start-up and shutdown, so its engine outlives the narrator."""
+    async with Narrator(app.state.settings, app.state.engine) as narrator:
+        app.state.narrator = narrator
+        yield
+
+
+router = APIRouter(lifespan=_narration)
 
 RETRY_AFTER_SECONDS = 10
 UNKNOWN_ENTRY_ERROR = "FPL has no entry"  # how a refresh of an entry that does not exist ends
@@ -48,6 +60,7 @@ class ReportResponse(Envelope):
 @router.get("/report")
 async def get_report(
     request: Request,
+    response: Response,
     upstream_down: UpstreamDownDep,
     gw: Annotated[int | None, Query(ge=1, le=LAST_GAMEWEEK)] = None,
     narrative: Literal["true", "false"] = "true",
@@ -81,6 +94,11 @@ async def get_report(
             awaited_since=squad.finished_at if current > squad.gameweek else None,
             bootstrap_fetched_at=facts.source.bootstrap_fetched_at,
         )
+        block = await narrative_block(
+            session, row, request.app.state.narrator, request=narrative == "true"
+        )
+        if block.poll_after_seconds is not None:
+            response.headers["Retry-After"] = str(block.poll_after_seconds)
         return ReportResponse(
             gameweek=row.gameweek,
             generated_at=row.generated_at,
@@ -91,9 +109,7 @@ async def get_report(
             facts_hash=row.facts_hash,
             facts=facts,
             counts=report_counts(facts),
-            narrative=await _narrative_block(
-                session, row, requested=narrative == "true", settings=request.app.state.settings
-            ),
+            narrative=block,
         )
 
 
@@ -131,32 +147,4 @@ def _no_row(gameweek: int, next_report: int, runs: list[IngestionRun | None]) ->
         f"the {what} has not been built yet",
         {"what": what},
         headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
-    )
-
-
-async def _narrative_block(
-    session: AsyncSession, row: Report, *, requested: bool, settings: Settings
-) -> ReportNarrative:
-    if not requested:
-        return _absent("not_requested")
-    if not settings.anthropic_api_key:
-        if row.summary_status != NarrativeStatus.unavailable_no_key:
-            row.summary_status = NarrativeStatus.unavailable_no_key
-            await session.commit()
-        return _absent("no_key")
-    # T026 replaces this return with checks 4 to 8 of the narrative request path, and adds checks
-    # 1 (stored summary) and 2 (generation in flight) above the no-key branch, so that a request
-    # made without a key never overwrites a stored or running summary.
-    return _absent("not_requested")
-
-
-def _absent(reason: NarrativeReason) -> ReportNarrative:
-    return ReportNarrative(
-        state="absent",
-        reason=reason,
-        generated_at=None,
-        model=None,
-        carried_from_generated_at=None,
-        poll_after_seconds=None,
-        sentences=None,
     )

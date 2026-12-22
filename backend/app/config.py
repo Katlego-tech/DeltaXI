@@ -1,9 +1,28 @@
 """Settings, read from environment variables. Every one has a default that works locally."""
 
 from decimal import Decimal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class ModelPrice(BaseModel):
+    """US dollars per million tokens."""
+
+    input: Decimal = Field(ge=0)
+    output: Decimal = Field(ge=0)
+    cache_read: Decimal = Field(ge=0)
+    cache_write: Decimal = Field(ge=0)
+
+
+def _price(input: str, output: str, cache_read: str, cache_write: str) -> ModelPrice:
+    return ModelPrice(
+        input=Decimal(input),
+        output=Decimal(output),
+        cache_read=Decimal(cache_read),
+        cache_write=Decimal(cache_write),
+    )
 
 
 class Settings(BaseSettings):
@@ -25,3 +44,30 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://localhost:5432/deltaxi"
     redis_url: str = "redis://localhost:6379/0"
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
+
+    # The written summaries.
+    narrative_model: str = "claude-opus-5-5"
+    narrative_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    narrative_max_tokens: int = Field(default=16_000, ge=1)  # thinking counts too
+    narrative_timeout_s: float = Field(default=120, gt=0)  # for one request
+    narrative_max_retries: int = Field(default=2, ge=0)  # by the SDK, of what can be retried
+    # Let the API answer with another model when this one declines.
+    narrative_fallbacks: bool = True
+    narrative_max_concurrent: int = Field(default=2, ge=1)
+    narrative_api_error_cooldown_s: int = Field(default=600, ge=0)
+    narrative_budget_usd_per_gw: Decimal = Field(default=Decimal("5.00"), ge=0)
+    # Anthropic's price list, checked 2026-12-22. A fallback may be answered by the other two.
+    narrative_prices: dict[str, ModelPrice] = {
+        "claude-opus-5-5": _price("4.00", "20.00", "0.20", "5.00"),
+        "claude-opus-5": _price("5.00", "25.00", "0.50", "6.25"),
+        "claude-opus-4-8": _price("5.00", "25.00", "0.50", "6.25"),
+    }
+
+    @model_validator(mode="after")
+    def _model_has_a_price(self) -> Self:
+        if self.narrative_model not in self.narrative_prices:
+            raise ValueError(
+                f"narrative_prices has no entry for narrative_model {self.narrative_model!r}, "
+                "so the spend ceiling could not be kept"
+            )
+        return self

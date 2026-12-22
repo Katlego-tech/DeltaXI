@@ -14,8 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from app.narrative.prompts import narrative_input_hash, serialise
-from app.narrative.report_summary import report_payload
 from conftest import running
 from fake_claude import MODEL, FakeClaude, message
 from league_example import NoFplCalls, assert_envelope, assert_error, get, p95_ms
@@ -49,6 +47,8 @@ from app.models import (
     RunKind,
     RunStatus,
 )
+from app.narrative.prompts import narrative_input_hash, serialise
+from app.narrative.report_summary import report_payload
 from app.report.facts import IncompleteData, SquadFacts
 from app.snapshots import refresh_report
 
