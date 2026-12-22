@@ -549,7 +549,8 @@ async def test_the_reference_refresh_never_stops_for_good(
     fpl.answers.clear()
     await play(scheduler, 12 * 6, every=600)
     recovered = (await runs(db, RunKind.reference))[stored_before + 15 :]
-    assert [run.status for run in recovered] == ["complete"]
+    # With nothing stored the deadline is found only now, and has a refresh of its own.
+    assert [run.status for run in recovered] == ["complete"] * (1 if gameweek else 2)
 
 
 async def test_a_new_gameweek_has_its_own_reference_retries(
@@ -968,7 +969,8 @@ async def test_a_run_that_could_not_be_ended_is_failed_at_the_next_tick(
     again = [
         run for run in await runs(db, kind) if run.target_id == left.target_id and run != ended
     ]
-    assert [run.status for run in again] == ["complete"]
+    # At first there is nothing stored, so the deadline has yet to have its own refresh.
+    assert [run.status for run in again] == ["complete"] * (2 if kind == RunKind.reference else 1)
     assert again[0].started_at - failed_at >= timedelta(minutes=5)
     [other] = [run for run in await runs(db) if run.id == by_hand.id]
     assert other.status == RunStatus.running  # it may be a command that is still at work

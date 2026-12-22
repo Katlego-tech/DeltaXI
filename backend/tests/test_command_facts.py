@@ -96,8 +96,8 @@ async def test_the_strategies_follow_the_leagues(
         fpl.queue.append(httpx.Response(404))
     status = await command(["ingest-leagues", "--league", str(LEAGUE), "--force"])
     assert status == (0 if outcome == "complete" else 1)
-    tactics = [row for row in await built(api) if row["id"] == "minileague"]
-    assert [row["league"]["league_id"] for row in tactics] == [LEAGUE]
+    tactics = [row for row in await built(api) if row["strategy_id"] == "minileague"]
+    assert [row["league_id"] for row in tactics] == [LEAGUE]
 
 
 async def test_facts_that_cannot_be_built_are_explained(
