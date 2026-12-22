@@ -27,8 +27,8 @@ from league_example import (
     add_standings,
     assert_envelope,
     assert_error,
+    assert_p95_under_limit,
     get,
-    p95_ms,
     store_example,
     store_full_size_league,
 )
@@ -369,9 +369,7 @@ async def test_squad_p95_is_under_200_ms(environment: pytest.MonkeyPatch, sessio
     store_full_size_league(session)
     for manager in (ME, RIVAL):
         add_manager_gameweek(session, manager)
-    p95 = await p95_ms(SQUAD)
-    print(f"squad p95: {p95:.1f} ms")
-    assert p95 < 200
+    await assert_p95_under_limit(SQUAD)
 
 
 # --- The player ---
@@ -704,9 +702,7 @@ async def test_player_p95_is_under_200_ms(
     add_gameweek(session, GAMEWEEK + 1, datetime.now(UTC) + timedelta(days=6))
     add_my_squad(session)
     await rebuild(db, redis, [])
-    p95 = await p95_ms(f"/players/{P08}")
-    print(f"player p95: {p95:.1f} ms")
-    assert p95 < 200
+    await assert_p95_under_limit(f"/players/{P08}")
 
 
 # --- On the recorded league ---

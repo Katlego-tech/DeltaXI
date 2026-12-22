@@ -17,8 +17,8 @@ from league_example import (
     add_standings,
     assert_envelope,
     assert_error,
+    assert_p95_under_limit,
     get,
-    p95_ms,
 )
 from sqlalchemy import delete
 from sqlmodel import Session, col, select
@@ -245,9 +245,7 @@ async def test_no_request_reaches_fpl(squad: Session) -> None:
 
 
 async def test_p95_is_under_200_ms(squad: Session) -> None:
-    p95 = await p95_ms("/me")
-    print(f"me p95: {p95:.1f} ms")
-    assert p95 < 200
+    await assert_p95_under_limit("/me")
 
 
 # --- Stale ---

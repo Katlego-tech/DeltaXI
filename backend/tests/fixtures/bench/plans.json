@@ -1,0 +1,193 @@
+{
+  "index_scan": [
+    {
+      "Plan": {
+        "Node Type": "Index Scan",
+        "Parallel Aware": false,
+        "Async Capable": false,
+        "Scan Direction": "Forward",
+        "Index Name": "gameweekpick_pkey",
+        "Relation Name": "gameweekpick",
+        "Alias": "gameweekpick",
+        "Startup Cost": 0.28,
+        "Total Cost": 8.3,
+        "Plan Rows": 1,
+        "Plan Width": 22,
+        "Disabled": false,
+        "Index Cond": "((manager_id = 1) AND (gameweek = 15) AND (element_id = 1))"
+      }
+    }
+  ],
+  "bitmap_scan": [
+    {
+      "Plan": {
+        "Node Type": "Bitmap Heap Scan",
+        "Parallel Aware": false,
+        "Async Capable": false,
+        "Relation Name": "gameweekpick",
+        "Alias": "gameweekpick",
+        "Startup Cost": 8.86,
+        "Total Cost": 17.35,
+        "Plan Rows": 30,
+        "Plan Width": 4,
+        "Disabled": false,
+        "Recheck Cond": "((gameweek = 15) AND (manager_id = ANY ('{1,648,3}'::integer[])))",
+        "Plans": [
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Parent Relationship": "Outer",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Index Name": "ix_gameweekpick_gameweek_manager_id",
+            "Startup Cost": 0.0,
+            "Total Cost": 8.86,
+            "Plan Rows": 30,
+            "Plan Width": 0,
+            "Disabled": false,
+            "Index Cond": "((gameweek = 15) AND (manager_id = ANY ('{1,648,3}'::integer[])))"
+          }
+        ]
+      }
+    }
+  ],
+  "seq_scan": [
+    {
+      "Plan": {
+        "Node Type": "Seq Scan",
+        "Parallel Aware": false,
+        "Async Capable": false,
+        "Relation Name": "player",
+        "Alias": "player",
+        "Startup Cost": 0.0,
+        "Total Cost": 15.58,
+        "Plan Rows": 1,
+        "Plan Width": 44,
+        "Disabled": false,
+        "Filter": "((web_name)::text = 'x'::text)"
+      }
+    }
+  ],
+  "join": [
+    {
+      "Plan": {
+        "Node Type": "Hash Join",
+        "Parallel Aware": false,
+        "Async Capable": false,
+        "Join Type": "Inner",
+        "Startup Cost": 10.03,
+        "Total Cost": 16.19,
+        "Plan Rows": 3,
+        "Plan Width": 8,
+        "Disabled": false,
+        "Inner Unique": true,
+        "Hash Cond": "(p.team_id = t.id)",
+        "Plans": [
+          {
+            "Node Type": "Bitmap Heap Scan",
+            "Parent Relationship": "Outer",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Relation Name": "player",
+            "Alias": "p",
+            "Startup Cost": 8.58,
+            "Total Cost": 14.73,
+            "Plan Rows": 3,
+            "Plan Width": 8,
+            "Disabled": false,
+            "Recheck Cond": "(id = ANY ('{1,2,3}'::integer[]))",
+            "Plans": [
+              {
+                "Node Type": "Bitmap Index Scan",
+                "Parent Relationship": "Outer",
+                "Parallel Aware": false,
+                "Async Capable": false,
+                "Index Name": "player_pkey",
+                "Startup Cost": 0.0,
+                "Total Cost": 8.58,
+                "Plan Rows": 3,
+                "Plan Width": 0,
+                "Disabled": false,
+                "Index Cond": "(id = ANY ('{1,2,3}'::integer[]))"
+              }
+            ]
+          },
+          {
+            "Node Type": "Hash",
+            "Parent Relationship": "Inner",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Startup Cost": 1.2,
+            "Total Cost": 1.2,
+            "Plan Rows": 20,
+            "Plan Width": 8,
+            "Disabled": false,
+            "Plans": [
+              {
+                "Node Type": "Seq Scan",
+                "Parent Relationship": "Outer",
+                "Parallel Aware": false,
+                "Async Capable": false,
+                "Relation Name": "team",
+                "Alias": "t",
+                "Startup Cost": 0.0,
+                "Total Cost": 1.2,
+                "Plan Rows": 20,
+                "Plan Width": 8,
+                "Disabled": false
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "subquery": [
+    {
+      "Plan": {
+        "Node Type": "Seq Scan",
+        "Parallel Aware": false,
+        "Async Capable": false,
+        "Relation Name": "leagueentry",
+        "Alias": "leagueentry",
+        "Startup Cost": 2.41,
+        "Total Cost": 4.41,
+        "Plan Rows": 1,
+        "Plan Width": 28,
+        "Disabled": false,
+        "Filter": "(rank = (InitPlan 1).col1)",
+        "Plans": [
+          {
+            "Node Type": "Aggregate",
+            "Strategy": "Plain",
+            "Partial Mode": "Simple",
+            "Parent Relationship": "InitPlan",
+            "Subplan Name": "InitPlan 1",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Startup Cost": 2.4,
+            "Total Cost": 2.41,
+            "Plan Rows": 1,
+            "Plan Width": 4,
+            "Disabled": false,
+            "Plans": [
+              {
+                "Node Type": "Seq Scan",
+                "Parent Relationship": "Outer",
+                "Parallel Aware": false,
+                "Async Capable": false,
+                "Relation Name": "leagueentry",
+                "Alias": "leagueentry_1",
+                "Startup Cost": 0.0,
+                "Total Cost": 2.2,
+                "Plan Rows": 80,
+                "Plan Width": 4,
+                "Disabled": false,
+                "Filter": "((league_id = 1338122) AND (gameweek = 15))"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

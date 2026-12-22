@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from conftest import running
 from fake_claude import MODEL, FakeClaude, message
-from league_example import NoFplCalls, assert_envelope, assert_error, get, p95_ms
+from league_example import NoFplCalls, assert_envelope, assert_error, assert_p95_under_limit, get
 from pydantic import BaseModel
 from sqlalchemy import delete
 from sqlmodel import Session, col, select
@@ -220,9 +220,7 @@ async def test_no_request_reaches_fpl(report: Report) -> None:
 
 
 async def test_p95_is_under_200_ms(report: Report) -> None:
-    p95 = await p95_ms(REPORT)
-    print(f"report p95: {p95:.1f} ms")
-    assert p95 < 200
+    await assert_p95_under_limit(REPORT)
 
 
 # --- The narrative block, without a model ---

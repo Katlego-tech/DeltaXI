@@ -21,8 +21,8 @@ from league_example import (
     assert_envelope,
     assert_error,
     assert_json_types,
+    assert_p95_under_limit,
     get,
-    p95_ms,
     store_example,
     store_full_size_league,
 )
@@ -196,10 +196,7 @@ async def test_p95_from_the_snapshot_is_under_200_ms(
     await rebuild(reader, redis, [ME])
     assert await redis.exists(KEY) == 1
 
-    p95 = await p95_ms(OVERVIEW)
-
-    print(f"overview p95: {p95:.1f} ms")
-    assert p95 < 200
+    await assert_p95_under_limit(OVERVIEW)
 
 
 # --- Stale ---

@@ -29,8 +29,8 @@ from league_example import (
     add_mini_league,
     assert_envelope,
     assert_error,
+    assert_p95_under_limit,
     get,
-    p95_ms,
 )
 from pydantic import BaseModel
 from sqlalchemy import delete
@@ -577,9 +577,7 @@ async def test_no_request_reaches_fpl(leagues: None) -> None:
 
 @pytest.mark.parametrize("path", [LIST, f"{LIST}/captaincy", f"{LIST}/minileague?league_id=9002"])
 async def test_p95_is_under_200_ms(leagues: None, path: str) -> None:
-    p95 = await p95_ms(path)
-    print(f"{path} p95: {p95:.1f} ms")
-    assert p95 < 200
+    await assert_p95_under_limit(path)
 
 
 # --- The payload and the prompt ---
