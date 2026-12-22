@@ -279,6 +279,7 @@ async def _carry_over(
     written.
     """
     row, table = artifact.row, type(artifact.row)
+    # The two newest: the served row may be the newest and not hold, which must not hide the next.
     newest_first = (
         select(table)
         .where(
@@ -287,18 +288,17 @@ async def _carry_over(
             table.prompt_version == prompts.PROMPT_VERSION,
         )
         .order_by(col(table.generated_at).desc())
-        .limit(1)
+        .limit(2)
     )
-    found: Any = (await session.exec(newest_first)).first()
-    source: Row | None = found
-    text = artifact.read(source, "text") if source else None
-    if source is None or text is None:
+    source: Row | None = None
+    candidates: list[Any] = list((await session.exec(newest_first)).all())
+    for found in candidates:
+        if await _holds(session, artifact, found, model):
+            source = found
+            break
+    if source is None:
         return False
-    old_payload = await _payload_behind(session, artifact, source, model)
-    if old_payload is None or not cites_unchanged_facts(text, old_payload, artifact.payload):
-        return False
-    if artifact.check(text, await read_catalogue(session)):
-        return False
+    text = artifact.read(source, "text")
     if source.id != row.id:
         origin = artifact.read(source, "carried_from") or source.id
         artifact.write(row, text=text, status=NarrativeStatus.ok, carried_from=origin, error=None)
@@ -309,6 +309,17 @@ async def _carry_over(
     if artifact.read(row, "carried_from") is not None:
         row.narrative_generated_at = now
     return True
+
+
+async def _holds(session: AsyncSession, artifact: Artifact[Any], source: Row, model: str) -> bool:
+    """Whether the text on `source` cites only unchanged facts and is valid for these facts."""
+    text = artifact.read(source, "text")
+    if text is None:
+        return False
+    old_payload = await _payload_behind(session, artifact, source, model)
+    if old_payload is None or not cites_unchanged_facts(text, old_payload, artifact.payload):
+        return False
+    return not artifact.check(text, await read_catalogue(session))
 
 
 async def _payload_behind(

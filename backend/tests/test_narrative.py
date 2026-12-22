@@ -692,6 +692,27 @@ async def test_a_summary_the_new_facts_contradict_is_not_carried(
     assert (row.summary, row.summary_carried_from) == (fresh, None)
 
 
+async def test_an_older_summary_is_tried_when_the_newest_does_not_hold(
+    app: App, writer: AsyncSession
+) -> None:
+    source = await app.generate(message(GOOD))
+    before = app.session.get_one(PlayerGameweekSnapshot, (411, GW))
+    form, ep_next = before.form, before.ep_next
+    await change_facts(app, writer, 411, form=Decimal("9.9"), ep_next=Decimal("9.9"))
+    fresh: Json = copy.deepcopy(GOOD)
+    fresh["sentences"][0]["text"] = fresh["sentences"][0]["text"].replace("3.8", "9.9")
+    newest = await app.generate(message(fresh))
+    # His numbers go back, and in the same refresh Raya's form makes these facts new.
+    app.session.get_one(PlayerGameweekSnapshot, (1, GW)).form = Decimal("9.9")
+    await change_facts(app, writer, 411, form=form, ep_next=ep_next)
+    carried = await app.narrative()
+    row = app.row()
+    assert row.id not in (source.id, newest.id)
+    assert (carried["state"], carried["sentences"]) == ("carried", GOOD["sentences"])
+    assert row.summary_carried_from == source.id
+    assert len(app.claude.requests) == 2
+
+
 NEWS_50 = "Ankle injury - 50% chance of playing"
 PEDRO_RUN = specific("João Pedro faces a tough run.", "/squad/flags/8")
 WITH_PEDRO_RUN: Json = copy.deepcopy(GOOD)
