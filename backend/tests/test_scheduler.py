@@ -10,15 +10,16 @@ from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from itertools import pairwise
-from typing import Any, Self
+from typing import Any
 
 import fake_fpl
 import httpx
 import pytest
 from conftest import running
-from fake_fpl import BASE, FakeClock, FakeFpl, make_client, ok, recorded
+from fake_fpl import BASE, FETCHED_AT, FakeClock, FakeFpl, make_client, ok, recorded
 from ingest_rows import stored
 from redis.asyncio import Redis
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlmodel import col, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -31,6 +32,7 @@ from app.fpl_client import BOOTSTRAP_KEY, EntryPicksResponse, FplClient
 from app.ingest.entry import refresh_entry
 from app.ingest.lineup import deadline_lineup
 from app.ingest.reference import FIXTURES_FETCHED_KEY, refresh_reference
+from app.ingest.runs import move_run
 from app.models import (
     GameweekPick,
     IngestionRun,
@@ -65,6 +67,11 @@ RESULTS: list[dict[str, Any]] = [
 MINE = next(row for row in RESULTS if row["entry"] == ME)
 RIVALS = [row for row in RESULTS if row["entry"] != ME]
 RIVAL_IDS = [row["entry"] for row in RIVALS]
+SUBSTITUTED = [
+    entry
+    for entry in RIVAL_IDS
+    if json.loads(recorded(f"picks_{entry}_gw{G}.json"))["automatic_subs"]
+]
 
 REFERENCE = ["bootstrap-static/", "fixtures/"]
 POLL = f"entry/{ME}/event/{G}/picks/"
@@ -101,6 +108,7 @@ class World(FakeFpl):
             FIRST: [MINE, *RIVALS[2:5]],
         }
         self.answers: dict[str, httpx.Response | BaseException] = {}  # by the start of the path
+        self.has_substituted = False
         self.bootstrap: dict[str, Any] = {
             **BOOTSTRAP,
             "events": [
@@ -130,6 +138,8 @@ class World(FakeFpl):
             entry, gameweek = int(path.split("/")[1]), int(path.split("/")[3])
             if gameweek != G or self.clock.utc_now() < PUBLISHED:
                 return httpx.Response(404)
+            if self.has_substituted and entry != ME:
+                return super().recording(request)
             return ok(deadline_picks(entry))
         return super().recording(request)
 
@@ -389,6 +399,17 @@ async def test_a_slow_refresh_is_finished_and_logged(
     assert int(said["request_count"]) == sum(run.request_count for run in await runs(db))
 
 
+async def test_a_deadline_has_passed_at_its_very_second(
+    scheduler: Scheduler, play: Play, clock: FakeClock
+) -> None:
+    move_to(clock, DEADLINE - MINUTE)
+    await play(scheduler)
+    clock.now = 1000 + (DEADLINE - FETCHED_AT).total_seconds() - 1
+    assert POLL not in await play(scheduler, every=1)
+    assert clock.utc_now() == DEADLINE
+    assert await play(scheduler) == [POLL]
+
+
 # --- Between deadlines ---
 
 
@@ -436,30 +457,6 @@ async def test_before_the_first_deadline_only_the_reference_data_is_fetched(
 
 
 # --- FPL is down, and stages that fail ---
-
-
-class ScenarioTime(datetime):
-    """`datetime` for the API modules, on the clock of the test."""
-
-    clock: FakeClock
-
-    @classmethod
-    def now(cls, tz: Any = None) -> Self:
-        return cls.fromisoformat(cls.clock.utc_now().isoformat())
-
-
-@pytest.fixture
-async def api(
-    environment: pytest.MonkeyPatch, client: FplClient, clock: FakeClock
-) -> AsyncIterator[httpx.AsyncClient]:
-    """The app at the time of the test, sharing its FPL client."""
-    environment.setattr(ScenarioTime, "clock", clock, raising=False)
-    for module in ("health", "report"):
-        environment.setattr(f"app.api.{module}.datetime", ScenarioTime)
-    app = main.create_app()
-    async with running(app) as http:
-        app.state.fpl_client = client
-        yield http
 
 
 async def test_while_fpl_is_down_the_last_good_data_is_served(
@@ -510,6 +507,69 @@ async def test_a_failed_stage_is_retried_every_five_minutes_and_twelve_times(
 
     # The count is in the database, so a restart does not start it again.
     assert await play(start(), 10) == []
+
+
+def pauses(tried: list[IngestionRun]) -> list[timedelta]:
+    """From the end of each run to the start of the next."""
+    ended = [run.finished_at for run in tried if run.finished_at]
+    return [run.started_at - end for end, run in zip(ended, tried[1:], strict=False)]
+
+
+@pytest.mark.parametrize("when", ["nothing is stored", "after the last deadline"])
+async def test_the_reference_refresh_never_stops_for_good(
+    db: AsyncSession,
+    scheduler: Scheduler,
+    play: Play,
+    clock: FakeClock,
+    redis: Redis,
+    fpl: World,
+    when: str,
+) -> None:
+    """The gameweek cannot advance here, so nothing else would start it again."""
+    gameweek = None
+    if when == "after the last deadline":
+        gameweek = 38
+        move_to(clock, datetime.fromisoformat(BOOTSTRAP["events"][-1]["deadline_time"]) + MINUTE)
+        await play(scheduler)
+        await later(clock, redis)
+    stored_before = len(await runs(db))
+    fpl.answers[""] = unavailable()
+
+    await play(scheduler, 120)
+    failed = (await runs(db))[stored_before:]
+    assert [(run.gameweek, run.status) for run in failed] == [(gameweek, "failed")] * 13
+    assert all(5 * MINUTE <= pause < 7 * MINUTE for pause in pauses(failed))
+
+    await play(scheduler, 30 * 6, every=600)  # 30 hours
+    failed = (await runs(db))[stored_before:]
+    assert len(failed) == 13 + 2
+    twelve = timedelta(hours=12)
+    assert all(twelve <= pause < twelve + 12 * MINUTE for pause in pauses(failed)[12:])
+
+    fpl.answers.clear()
+    await play(scheduler, 12 * 6, every=600)
+    recovered = (await runs(db, RunKind.reference))[stored_before + 15 :]
+    assert [run.status for run in recovered] == ["complete"]
+
+
+async def test_a_new_gameweek_has_its_own_reference_retries(
+    db: AsyncSession, scheduler: Scheduler, play: Play, clock: FakeClock, redis: Redis, fpl: World
+) -> None:
+    move_to(clock, DEADLINE - timedelta(hours=14, minutes=1))
+    await play(scheduler)
+    await later(clock, redis)
+    fpl.answers[""] = unavailable()
+    await play(scheduler, 115)
+    assert await outcomes(db, RunKind.reference) == ["complete", *["failed"] * 13]
+    assert clock.utc_now() < DEADLINE
+
+    move_to(clock, DEADLINE)
+    await play(scheduler)
+    newest = (await runs(db, RunKind.reference))[-1]
+    assert (newest.gameweek, newest.status) == (G, "failed")
+    await play(scheduler, 120)
+    tried = [run for run in await runs(db, RunKind.reference) if run.gameweek == G]
+    assert len(tried) == 13
 
 
 async def test_a_reference_refresh_that_fails_at_the_deadline_is_forced_again(
@@ -597,6 +657,67 @@ async def test_a_league_that_failed_for_two_reasons_is_retried(
     del fpl.answers[picks_path(RIVAL_IDS[0])]
     await play(scheduler, 8)
     assert await outcomes(db, RunKind.league) == ["failed", "partial"]
+
+
+async def test_a_rival_skipped_after_an_outage_does_not_end_the_retries_of_a_league(
+    db: AsyncSession, scheduler: Scheduler, play: Play, fpl: World
+) -> None:
+    """The one before him has no picks for good, but why he was skipped is another matter."""
+    down, refused, good = RIVALS[:3]
+    fpl.leagues = {FIRST: [MINE, down, good], SECOND: [MINE, refused, down]}
+    fpl.answers[picks_path(down["entry"])] = unavailable()
+    fpl.answers[picks_path(refused["entry"])] = httpx.Response(404)
+    await play(scheduler)
+    second = (await runs(db, RunKind.league))[-1]
+    assert second.failed_entry_ids == [refused["entry"], down["entry"]]
+    assert await outcomes(db, RunKind.league) == ["partial", "failed"]
+
+    del fpl.answers[picks_path(down["entry"])]
+    again = await play(scheduler, 8)
+    assert await outcomes(db, RunKind.league) == ["partial", "failed", "complete", "partial"]
+    assert picks_path(refused["entry"]) not in again
+    assert await play(scheduler, 30) == []
+
+
+async def test_a_league_is_not_retried_for_squads_refused_for_good(
+    db: AsyncSession, scheduler: Scheduler, play: Play, fpl: World
+) -> None:
+    fpl.leagues, fpl.has_substituted = {RECORDED_LEAGUE: RESULTS}, True
+    await play(scheduler)
+    [run] = await runs(db, RunKind.league)
+    assert (run.status, run.failed_entry_ids) == (RunStatus.partial, SUBSTITUTED)
+    assert len(SUBSTITUTED) == 61
+    assert await play(scheduler, 60) == []
+
+
+async def test_the_retry_of_a_partial_league_asks_only_for_what_may_have_changed(
+    db: AsyncSession, scheduler: Scheduler, play: Play, fpl: World
+) -> None:
+    fpl.leagues, fpl.has_substituted = {RECORDED_LEAGUE: RESULTS}, True
+    down = next(entry for entry in RIVAL_IDS if entry not in SUBSTITUTED)
+    fpl.answers[picks_path(down)] = unavailable()
+    await play(scheduler)
+    del fpl.answers[picks_path(down)]
+    pages = [standings_path(RECORDED_LEAGUE, page) for page in (1, 2)]
+    assert await play(scheduler, 60) == [*pages, picks_path(down)]
+    first, second = await runs(db, RunKind.league)
+    assert set(first.failed_entry_ids) == {down, *SUBSTITUTED}
+    assert (second.status, second.failed_entry_ids) == (RunStatus.partial, SUBSTITUTED)
+
+
+async def test_after_a_restart_refused_squads_are_asked_for_once_more(
+    db: AsyncSession, start: Callable[..., Scheduler], play: Play, fpl: World
+) -> None:
+    fpl.leagues, fpl.has_substituted = {RECORDED_LEAGUE: RESULTS}, True
+    await play(start())
+    asked = await play(start(), 60)
+    assert asked == [
+        f"entry/{ME}/",
+        *[standings_path(RECORDED_LEAGUE, page) for page in (1, 2)],
+        *[picks_path(entry) for entry in SUBSTITUTED],
+    ]
+    assert await play(start(), 60) == []
+    assert await outcomes(db, RunKind.league) == ["partial", "partial"]
 
 
 async def test_facts_that_cannot_be_built_say_what_is_missing(
@@ -745,14 +866,112 @@ async def test_a_restart_during_the_entry_run_continues_there(
 async def test_a_league_i_have_left_is_not_ingested_after_a_restart(
     db: AsyncSession, start: Callable[..., Scheduler], play: Play, fpl: World
 ) -> None:
-    fpl.answers["leagues-classic/"] = asyncio.CancelledError()
-    with pytest.raises(asyncio.CancelledError):
-        await start().tick()
-    fpl.answers.clear()
+    await killed_before_the_leagues(start(), fpl)
     del fpl.leagues[SECOND]
     asked = await play(start(), 20)
     assert standings_path(FIRST) in asked and standings_path(SECOND) not in asked
     assert asked.count(f"entry/{ME}/") == 1
+
+
+async def killed_before_the_leagues(scheduler: Scheduler, fpl: World) -> None:
+    fpl.answers["leagues-classic/"] = asyncio.CancelledError()
+    with pytest.raises(asyncio.CancelledError):
+        await scheduler.tick()
+    fpl.answers.clear()
+
+
+@pytest.mark.parametrize("failure", ["down", "unknown", "write"])
+async def test_asking_for_my_leagues_after_a_restart_is_limited(
+    db: AsyncSession,
+    start: Callable[..., Scheduler],
+    clock: FakeClock,
+    fpl: World,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    await killed_before_the_leagues(start(), fpl)
+    scheduler, asked = start(), list[tuple[float, int]]()
+
+    async def no_write(*_: Any, **__: Any) -> None:
+        raise OperationalError("INSERT", {}, Exception("the connection is lost"))
+
+    if failure == "write":
+        monkeypatch.setattr("app.ingest.leagues.upsert", no_write)
+    else:
+        fpl.answers[f"entry/{ME}/"] = httpx.Response(503 if failure == "down" else 404)
+    for _ in range(4 * 60):
+        before = len(fpl.requests)
+        try:
+            await scheduler.tick()
+        except OperationalError:
+            assert failure == "write"
+        sent = fpl.paths[before:]
+        if sent:
+            assert set(sent) == {f"entry/{ME}/"}
+            asked.append((clock.now, len(sent)))
+        clock.now += 60
+    # When FPL is down, the client itself sends each request four times.
+    assert [sent for _, sent in asked] == [4 if failure == "down" else 1] * 12
+    assert all(later - earlier >= 300 for (earlier, _), (later, _) in pairwise(asked))
+    assert await outcomes(db, RunKind.league) == ["failed"]
+
+
+async def test_my_leagues_are_found_once_fpl_answers_again(
+    db: AsyncSession, start: Callable[..., Scheduler], play: Play, fpl: World
+) -> None:
+    await killed_before_the_leagues(start(), fpl)
+    scheduler = start()
+    fpl.answers[f"entry/{ME}/"] = unavailable()
+    await play(scheduler, 10)
+    fpl.answers.clear()
+    await play(scheduler, 6)
+    assert await outcomes(db, RunKind.league) == ["failed", "complete", "complete"]
+
+
+@pytest.mark.parametrize("kind", [RunKind.reference, RunKind.entry, RunKind.league])
+async def test_a_run_that_could_not_be_ended_is_failed_at_the_next_tick(
+    db: AsyncSession,
+    scheduler: Scheduler,
+    play: Play,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: RunKind,
+) -> None:
+    by_hand = IngestionRun(
+        kind=RunKind.league, target_id=999, status=RunStatus.running, started_at=clock.utc_now()
+    )
+    db.add(by_hand)
+    await db.commit()
+
+    async def lost(
+        session: AsyncSession, run: IngestionRun, status: RunStatus, **more: Any
+    ) -> None:
+        if run.kind == kind and status != RunStatus.running:
+            raise OperationalError("UPDATE", {}, Exception("the connection is lost"))
+        await move_run(session, run, status, **more)
+
+    with monkeypatch.context() as broken:
+        broken.setattr("app.ingest.runs.move_run", lost)
+        with pytest.raises(OperationalError):
+            await scheduler.tick()
+    left = (await runs(db, kind))[-1]
+    assert left.status == RunStatus.running
+
+    clock.now += 60
+    failed_at = clock.utc_now()
+    await play(scheduler)
+    [ended] = [run for run in await runs(db) if run.id == left.id]
+    assert (ended.status, ended.error) == (RunStatus.failed, "interrupted")
+    assert ended.finished_at == failed_at
+
+    await play(scheduler, 10)
+    again = [
+        run for run in await runs(db, kind) if run.target_id == left.target_id and run != ended
+    ]
+    assert [run.status for run in again] == ["complete"]
+    assert again[0].started_at - failed_at >= timedelta(minutes=5)
+    [other] = [run for run in await runs(db) if run.id == by_hand.id]
+    assert other.status == RunStatus.running  # it may be a command that is still at work
 
 
 async def test_a_squad_refreshed_by_hand_gets_the_rest(
