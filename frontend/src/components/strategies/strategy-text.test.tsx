@@ -8,9 +8,15 @@ import {
   absent,
   captaincyExample,
   chipsExample,
+  differentialsExample,
   generating,
+  leagueExample,
+  needsLeagueExample,
   openStrategy,
   showStrategy,
+  swingsExample,
+  templateExample,
+  withFacts,
   withNarrative,
 } from "@/test/strategies";
 
@@ -72,7 +78,8 @@ describe("cited facts", () => {
     await userEvent.click(first!);
     expect(cited().map((element) => element.textContent)).toEqual(expect.arrayContaining(["Haaland", "8", "11", "3.8"]));
     expect(cited()).not.toContain(fact(`${at}/options/0/web_name`));
-    expect(meaning()).toHaveTextContent("squad as of gameweek: 12");
+    expect(cited()).toContain(fact(`${at}/squad_as_of_gameweek`));
+    expect(within(meaning()).getAllByRole("listitem")).toHaveLength(application!.length);
   });
 
   it("finds my captain's values in the captain's row", async () => {
@@ -114,6 +121,93 @@ describe("cited facts", () => {
     await cite(`${at}/captain/ineligible_reason`);
     expect(meaning()).toHaveTextContent("Haaland, ineligible reason: –");
     expect(meaning()).not.toHaveTextContent("Not found");
+  });
+});
+
+describe("facts of every strategy", () => {
+  /** Opens one sentence that cites these, and gives what is listed under it as not on the screen. */
+  async function openCiting(body: StrategyDetailResponse, refs: string[]) {
+    const fact_refs = refs.map((ref) => `/strategies/${body.strategy_id}/facts${ref}`);
+    const sentence = { ...application![0]!, fact_refs };
+    await showStrategy({ ...body, narrative: { ...captaincyExample.narrative, application: [sentence] } });
+    await userEvent.click(within(meaning()).getByRole("button"));
+    return within(meaning()).getAllByRole("listitem").slice(1).map((item) => item.textContent);
+  }
+  const texts = () => cited().map((element) => element.textContent);
+
+  /** INVENTED: league 9001 with one entry of three missing. */
+  const partialLeague = withFacts(leagueExample, { league_status: "partial", n_entries: 2, expected_entries: 3 });
+  const league = {
+    league_id: 9002, league_status: "partial" as const, n_entries: 2, expected_entries: 3, threshold: "30.0",
+    pool_size: 12, owned_count: 12, lacking_count: 0, lacking: [],
+  };
+  const templateLeague = withFacts(templateExample, { leagues: [league] });
+
+  it("marks the entry counts of a partial league", async () => {
+    expect(await openCiting(partialLeague, ["/n_entries", "/expected_entries", "/squad_as_of_gameweek"])).toEqual([]);
+    expect(texts()).toEqual(expect.arrayContaining(["2", "3", "GW12"]));
+  });
+
+  it("marks the counts and threshold of a league's template, a count of none included", async () => {
+    const refs = ["n_entries", "expected_entries", "threshold", "lacking_count"].map((field) => `/leagues/0/${field}`);
+    expect(await openCiting(templateLeague, refs)).toEqual([]);
+    expect(texts()).toEqual(["30.0%", "2", "3", "none"]);
+  });
+
+  // What the backend cites and the screen does not show is listed by name; everything else is marked.
+  it.each<[string, StrategyDetailResponse, string[]]>([
+    ["captaincy", captaincyExample, ["Haaland, ineligible reason: –"]],
+    ["template players", templateExample, []],
+    ["differentials", differentialsExample, []],
+    ["fixture swings", swingsExample, ["swings count: 1"]],
+    ["chips", chipsExample, []],
+    ["a mini-league", leagueExample, ["league id: 9001", "lead over second: –"]],
+    ["league data that is missing", needsLeagueExample, ["missing 0: league"]],
+  ])("shows what the verdict cites: %s", async (_, body, listed) => {
+    expect(await openCiting(body, body.verdict.fact_refs)).toEqual(listed);
+  });
+
+  it.each<[string, StrategyDetailResponse]>([
+    ["captaincy", captaincyExample],
+    ["template players", templateExample],
+    ["chips", chipsExample],
+    ["a mini-league", leagueExample],
+  ])("marks the gameweeks in the head: %s", async (_, body) => {
+    expect(await openCiting(body, ["/gameweek", "/squad_as_of_gameweek"])).toEqual([]);
+    const head = screen.getByRole("heading", { level: 1 }).parentElement!;
+    expect(cited().filter((element) => head.contains(element)).map((element) => element.textContent)).toEqual(["13", "GW12"]);
+  });
+
+  it("marks the figures of an empty block", async () => {
+    const none = withFacts(chipsExample, { chips_count: 0, chips_available: [], scan_through_gameweek: null });
+    expect(await openCiting(none, ["/chips_count", "/gameweek"])).toEqual([]);
+    expect(texts()).toEqual(expect.arrayContaining(["no chips", "13"]));
+  });
+
+  it.each<[string, StrategyDetailResponse, string]>([
+    ["template players", withFacts(templateExample, { pool_size: 0, owned_count: 0, lacking_count: 0, owned: [], lacking: [] }), "25.0%"],
+    ["differentials", withFacts(differentialsExample, { players: [], count: 0 }), "5.0%"],
+    ["fixture swings", withFacts(swingsExample, { swings: [], swings_count: 0, right_side: [], wrong_side: [] }), "1.0"],
+  ])("marks the threshold of an empty block: %s", async (_, body, threshold) => {
+    expect(await openCiting(body, ["/threshold"])).toEqual([]);
+    expect(texts()).toContain(threshold);
+  });
+
+  it("marks the league of a captain option's column and row", async () => {
+    const leagues = [{ league_id: 9002, league_status: "partial" as const, ml_own_pct: "50.00", ml_eo_pct: "50.00" }];
+    const options = captaincyExample.facts.options.map((option) => ({ ...option, leagues }));
+    const body = withFacts(captaincyExample, { options });
+    expect(await openCiting(body, ["/options/3/leagues/0/league_id", "/options/3/leagues/0/league_status"])).toEqual([]);
+    const header = screen.getByRole("columnheader", { name: /League 9002/ });
+    expect(cited().filter((element) => header.contains(element)).map((element) => element.textContent)).toEqual(["9002", "partial"]);
+  });
+
+  it("marks my players in a special gameweek", async () => {
+    // INVENTED: a double gameweek for Haaland's team.
+    const special = { gameweek: 16, kind: "double" as const, team_short_names: ["MCI"], squad_player_ids: [411], squad_player_count: 1 };
+    const body = withFacts(chipsExample, { special_gameweeks: [special] });
+    expect(await openCiting(body, ["/special_gameweeks/0/squad_player_ids/0"])).toEqual([]);
+    expect(texts()).toEqual(["Haaland"]);
   });
 });
 

@@ -119,6 +119,24 @@ describe("captaincy", () => {
     expect(share(rowOf(OPTIONS, "Haaland"))).toBeCloseTo(3.8 / 7);
   });
 
+  it("draws my captain in pine when ranked first, still armed and filled", async () => {
+    // INVENTED: Alysson, the first option, wears my armband instead of Haaland.
+    const [first, ...rest] = options;
+    const moved = [{ ...first!, is_captain: true }, ...rest.map((option) => ({ ...option, is_captain: false }))];
+    await showStrategy(
+      withFacts(captaincyExample, {
+        options: moved,
+        captain: { ...captain, element_id: first!.element_id, web_name: first!.web_name, rank: 1 },
+      }),
+    );
+    const mine = rowOf(OPTIONS, "Alysson");
+    expect(bar(mine)).toHaveClass("bg-mine");
+    expect(bar(mine)).not.toHaveClass("bg-foreground");
+    expect(within(mine).getByRole("img", { name: "Captain" })).toBeVisible();
+    expect(mine).toHaveClass("bg-secondary");
+    expect(bar(rowOf(OPTIONS, "Haaland"))).toHaveClass("bg-neutral-mark");
+  });
+
   it("draws no bar for an expectation FPL did not publish", async () => {
     await showStrategy(withOption(10, { ep_next: null }));
     expect(bar(rowOf(OPTIONS, "Rice"))).toBeNull();

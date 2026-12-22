@@ -25,5 +25,7 @@ export const apiError = (code: string, details: Record<string, unknown> = {}) =>
 });
 
 export function renderWithQueries(ui: ReactElement) {
-  return render(<QueryProvider client={createQueryClient({ retryDelay: 0 })}>{ui}</QueryProvider>);
+  const client = createQueryClient({ retryDelay: 0 });
+  // As a wrapper, so that `rerender` keeps the same client, as moving inside the app does.
+  return render(ui, { wrapper: ({ children }) => <QueryProvider client={client}>{children}</QueryProvider> });
 }

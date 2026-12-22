@@ -1,9 +1,11 @@
-import { screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { act, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import { apiError, mockApi, renderWithQueries } from "@/test/render";
-import { captaincyExample, leagueExample, listExample } from "@/test/strategies";
+import { captaincyExample, chipsExample, generating, leagueExample, listExample } from "@/test/strategies";
 import StrategyPage, { generateMetadata } from "./[id]/page";
 import StrategiesPage, { metadata } from "./page";
+
+afterEach(() => vi.useRealTimers());
 
 const props = (id: string, query: Record<string, string | string[]> = {}) => ({
   params: Promise.resolve({ id }),
@@ -37,4 +39,26 @@ it("lets the API judge an address nobody knows", async () => {
   renderWithQueries(await StrategyPage(props("constructor")));
   expect(await screen.findByRole("heading", { level: 1, name: "There is no such strategy" })).toBeVisible();
   expect(await generateMetadata(props("constructor"))).toEqual({ title: "Strategy" });
+});
+
+it.each([
+  ["another league", props("minileague", { league_id: "9002" })],
+  ["another strategy", props("chips")],
+])("starts the 60 polls again on moving to %s", async (_, next) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const wait = (seconds: number) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+  const fetchMock = mockApi({
+    "/strategies/minileague": { body: { ...leagueExample, narrative: generating } },
+    "/strategies/chips": { body: { ...chipsExample, narrative: generating } },
+  });
+  const { rerender } = renderWithQueries(await StrategyPage(props("minileague", { league_id: "9001" })));
+  await screen.findByText(/^Claude is writing the explanation/);
+  await wait(330);
+  expect(screen.getByText("The explanation is still being written.")).toBeVisible();
+
+  const asked = fetchMock.mock.calls.length;
+  rerender(await StrategyPage(next));
+  expect(await screen.findByText(/^Claude is writing the explanation/)).toBeVisible();
+  await wait(11);
+  expect(fetchMock.mock.calls.length).toBe(asked + 3);
 });
