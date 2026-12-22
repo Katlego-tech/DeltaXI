@@ -1,0 +1,322 @@
+/**
+ * The REST contract, written by hand from the API design (no generator: the frontend is built
+ * before the routes exist). Drift is caught by checking the shared examples in __fixtures__.
+ */
+
+export type ISODateTime = string;           // UTC, ends with Z
+export type DecimalString = string;         // JSON string with the fixed dp of its source, never a number
+export type Status = "complete" | "partial" | "stale";
+
+export interface Envelope {
+  gameweek: number | null;           // see the table above; null only on /health when G = 0
+  status: Status;                    // §3.4
+  partial: PartialInfo | null;       // non-null whenever any league data behind the payload is partial
+  stale: StaleInfo | null;           // non-null whenever the payload is stale
+}
+// Plus exactly one of:  generated_at: ISODateTime  (facts, squad, strategies, health)
+//                       computed_at:  ISODateTime  (league metrics, differentials)
+
+export interface StaleInfo {
+  reason: "upstream_down" | "refresh_failed" | "awaiting_ingest" | "refresh_overdue";
+  since: ISODateTime;        // finished_at of the oldest last-good run behind the payload (its "data as of")
+  age_seconds: number;       // now minus since, integer, at request time
+  last_error: string | null; // IngestionRun.error of the failed run, null for upstream_down with no run row, for awaiting_ingest and for refresh_overdue
+}
+export interface PartialLeague {
+  league_id: number;
+  n_entries: number;            // LeagueMetrics.n_entries
+  expected_entries: number;     // LeagueMetrics.expected_entries
+  missing_entry_ids: number[];  // LeagueMetrics.missing_entry_ids, ascending
+  missing_count: number;        // length of missing_entry_ids
+}
+export interface PartialInfo { leagues: PartialLeague[] }   // one item per partial league behind the payload
+
+export type NarrativeState = "ok" | "carried" | "generating" | "absent";
+export type NarrativeReason = "no_key" | "api_error" | "refused" | "rejected_grounding" | "ceiling_reached" | "not_requested";
+export interface NarrativeSentence {
+  text: string;
+  kind: "specific" | "general";
+  fact_refs: string[];            // absolute JSON Pointers (§3.8). General sentences carry []; specific ones at least one
+}
+export interface NarrativeCommon {
+  state: NarrativeState;
+  reason: NarrativeReason | null;                  // non-null only when state is "absent"
+  generated_at: ISODateTime | null;                // when the text was written (carried: when the carry was validated)
+  model: string | null;                            // e.g. "claude-opus-5-5"; null when no text
+  carried_from_generated_at: ISODateTime | null;   // non-null only when state is "carried"
+  poll_after_seconds: number | null;               // non-null only when state is "generating"
+}
+export interface ReportNarrative extends NarrativeCommon { sentences: NarrativeSentence[] | null }
+export interface StrategyNarrative extends NarrativeCommon {
+  explanation: NarrativeSentence[] | null;         // the strategy in general terms
+  application: NarrativeSentence[] | null;        // what it means for my squad, from the facts
+}
+
+export type Position = "GKP" | "DEF" | "MID" | "FWD";
+export type PlayerStatus = "a" | "d" | "i" | "s" | "u" | "n";
+export type ChipName = "wildcard" | "freehit" | "bboost" | "3xc";
+export type LeagueEligibility = "eligible" | "skipped_public" | "skipped_size";
+export type RunStatus = "pending" | "running" | "complete" | "partial" | "failed";
+export type StrategyId = "template" | "differentials" | "fixture_swings" | "captaincy" | "chips" | "minileague";
+
+// report.md §3.1, verbatim. Pydantic: SquadFacts, PlayerFacts, HoldingFacts, FixtureFact, Flag, FactsSource.
+export type FlagKind = "injured" | "suspended" | "unavailable" | "doubtful" | "blank" | "tough_run";
+export interface FixtureFact {
+  fixture_id: number; gameweek: number;
+  kickoff_time: ISODateTime | null;
+  opponent_team_id: number; opponent_short_name: string;
+  venue: "H" | "A";
+  fdr: number;                          // 1-5, this player's team
+}
+export interface Flag {
+  kind: FlagKind; element_id: number;
+  reason: string;                       // code-templated sentence, never free text
+  fact_refs: string[];                  // JSON Pointers relative to SquadFacts (§3.8)
+}
+export interface FactsSource {                 // excluded from facts_hash
+  bootstrap_fetched_at: ISODateTime; fixtures_fetched_at: ISODateTime; picks_fetched_at: ISODateTime;
+}
+export interface PlayerFacts {
+  element_id: number; web_name: string; first_name: string; second_name: string;
+  team_id: number; team_short_name: string; team_name: string; position: Position;
+  squad_slot: number;                   // 1-15, 12-15 bench
+  multiplier: number;                   // 0-3
+  is_captain: boolean; is_vice_captain: boolean;
+  form: DecimalString;                  // 1 dp
+  selected_by_percent: DecimalString;   // 1 dp
+  ep_next: DecimalString | null;        // 1 dp, FPL's figure
+  status: PlayerStatus;
+  chance_of_playing_next_round: number | null;   // null = FPL published no news, never 100
+  news: string;                         // verbatim, may be empty
+  news_added: ISODateTime | null;
+  now_cost: number;                     // tenths of £m
+  cost_change_event: number;            // tenths of £m, may be negative
+  transfers_in_event: number; transfers_out_event: number;
+  net_transfers_event: number;          // in minus out
+  fixtures: FixtureFact[];              // G+1..G+5, 0 to n items
+  fixture_counts: Record<string, number>;   // key = gameweek as string
+  next3_avg_fdr: DecimalString | null;  // 2 dp
+  next5_avg_fdr: DecimalString | null;  // 2 dp
+  prev5_avg_fdr: DecimalString | null;  // 2 dp
+}
+// report.md §3.5 (added 2026-12-21). What I paid for one of my 15 players and what he would sell for.
+export type PurchaseSource = "transfer" | "season_start" | "unknown";
+export interface HoldingFacts {
+  element_id: number;
+  purchase_source: PurchaseSource;      // transfer = FPL's element_in_cost; season_start = held since my first squad (gameweek 1);
+                                        // unknown = first squad entered after gameweek 1, FPL publishes no price
+  purchase_gameweek: number;            // the gameweek the purchase was made for
+  purchase_cost: number | null;         // tenths of £m; null exactly when purchase_source is "unknown"
+  sell_cost: number | null;             // tenths of £m; computed by DeltaXI from FPL's sell-on rule, never FPL's figure; null with purchase_cost
+}
+export interface SquadFacts {
+  manager_id: number;
+  gameweek: number;                     // G+1, the report gameweek
+  squad_as_of_gameweek: number;         // G
+  bank: number;                         // tenths of £m
+  squad_value: number;                  // tenths of £m
+  overall_rank: number | null;
+  chips_available: ChipName[];
+  players: Record<string, PlayerFacts>; // key = element id as a string
+  holdings: Record<string, HoldingFacts>;   // same 15 keys as players; the current price is players[id].now_cost
+  flags: Flag[];
+  source: FactsSource;
+}
+
+// metrics.md §3.1, verbatim. Pydantic: LeagueAssetMetric, DifferentialRow.
+export interface LeagueAssetMetric {
+  element_id: number;
+  owners_count: number;
+  ml_own_pct: DecimalString;            // 2 dp, 0.00-100.00
+  sum_multiplier: number;
+  ml_eo_pct: DecimalString;             // 2 dp, may exceed 100.00
+  my_multiplier: number;                // 0-3
+  net_exposure_pp: DecimalString;       // 2 dp, signed
+}
+export interface DifferentialRow { element_id: number; my_multiplier: number; rival_multiplier: number; delta: number }   // delta is an integer, never 0
+
+// narrative.md §6.3, the counts object computed from SquadFacts. Pydantic: ReportCounts.
+export interface ReportCounts {
+  players: number; starters: number; bench: number;
+  players_by_position: Record<Position, number>;
+  flags_total: number;
+  flags_by_kind: Record<FlagKind, number>;      // all six kinds, zeros included
+  windows: { short: number; long: number };    // short 3 = next-3, long 5 = next-5
+}
+
+// Pydantic: LeagueRef. Used in /me, /leagues, strategy responses, league endpoints.
+export interface LeagueRef {
+  league_id: number;                 // MiniLeague.id
+  name: string;                      // MiniLeague.name
+  eligibility: LeagueEligibility;    // MiniLeague.eligibility
+  size: number;                      // MiniLeague.size (rank_count from entry/{id}/)
+  size_cap: number;                  // the cap in effect now (DELTAXI_LEAGUE_SIZE_CAP, default 100)
+  skip_reason: string | null;        // null when eligible; otherwise the SPEC wording
+  analysed: boolean;                 // eligible and metrics exist for the gameweek the response serves (the league screens work)
+}
+// skip_reason: "skipped — public league" (skipped_public)
+//              "skipped — {size} entries exceeds the cap of {size_cap}" (skipped_size)
+
+// Pydantic: LeaguesSummary. The compact summary in /me, /strategies and the mini-league strategy detail.
+export interface LeaguesSummary {
+  size_cap: number;
+  eligible_count: number;
+  skipped_public_count: number;
+  skipped_size_count: number;
+  leagues: LeagueRef[];              // order: eligible, skipped_size, skipped_public; then league_id ascending
+}
+
+// Pydantic: SquadPick. One of my 15 picks, identity and line-up (names as PlayerFacts).
+export interface SquadPick {
+  element_id: number; web_name: string; first_name: string; second_name: string;
+  team_id: number; team_short_name: string; team_name: string; position: Position;
+  squad_slot: number;                // 1-15, 12-15 bench
+  multiplier: number;                // 0-3
+  is_captain: boolean; is_vice_captain: boolean;
+  now_cost: number;                  // tenths of £m
+  status: PlayerStatus;
+  chance_of_playing_next_round: number | null;
+  news: string;
+}
+
+export interface RefreshInfo {
+  last_success_at: ISODateTime | null;  // finished_at of the newest run of this kind with status complete
+  last_run_status: RunStatus | null;    // status of the newest run of this kind, any outcome
+  last_run_at: ISODateTime | null;      // its finished_at (started_at while it is still running)
+  last_error: string | null;            // its IngestionRun.error
+}
+export interface HealthResponse extends Envelope {
+  generated_at: ISODateTime;
+  db: "ok" | "down";
+  redis: "ok" | "down";
+  claude: "configured" | "missing";
+  upstream: "ok" | "down";
+  degraded: ("db" | "redis")[];         // the dependencies that are down; [] when both are ok
+  refresh: { reference: RefreshInfo; entry: RefreshInfo; league: RefreshInfo } | null;  // null when db is down
+}
+
+export interface MeEntry {
+  manager_id: number;                // Manager.id, DELTAXI_ENTRY_ID
+  entry_name: string;                // Manager.entry_name
+  player_name: string;               // Manager.player_name
+  points: number;                    // ManagerGameweek.points  (G)
+  total_points: number;              // ManagerGameweek.total_points
+  rank: number | null;               // ManagerGameweek.rank
+  overall_rank: number | null;       // ManagerGameweek.overall_rank
+  bank: number;                      // ManagerGameweek.bank, tenths of £m
+  squad_value: number;               // ManagerGameweek.value, tenths of £m (the name SquadFacts uses)
+  event_transfers: number;           // ManagerGameweek.event_transfers
+  event_transfers_cost: number;      // ManagerGameweek.event_transfers_cost
+  points_on_bench: number;           // ManagerGameweek.points_on_bench
+  active_chip: ChipName | null;      // ManagerGameweek.active_chip (G)
+}
+export interface ChipPlayOut { name: ChipName; gameweek: number; played_at: ISODateTime }   // ChipPlay
+export interface MeResponse extends Envelope {
+  generated_at: ISODateTime;
+  gameweek: number;                  // G
+  squad_as_of_gameweek: number;      // G
+  next_gameweek: number | null;      // G+1; null when G = 38
+  next_deadline_time: ISODateTime | null;   // Gameweek.deadline_time of G+1
+  entry: MeEntry;
+  picks: SquadPick[];                // exactly 15, ascending squad_slot
+  chips_available: ChipName[];       // for G+1, order wildcard, freehit, bboost, 3xc (report.md §3.3); [] when G = 38
+  chips_played: ChipPlayOut[];       // ChipPlay rows, ascending gameweek
+  leagues: LeaguesSummary;
+}
+
+/** The codes this version knows. The contract types `code` as a string, so others may arrive. */
+export type ErrorCode =
+  | "not_found"
+  | "method_not_allowed"
+  | "validation_error"
+  | "no_squad_yet"
+  | "season_complete"
+  | "no_report"
+  | "strategy_not_found"
+  | "league_not_found"
+  | "league_skipped"
+  | "no_league_data"
+  | "my_picks_missing"
+  | "entry_not_in_league"
+  | "player_not_found"
+  | "comparison_target_missing_picks"
+  | "no_comparison_target"
+  | "data_not_ready"
+  | "data_incomplete"
+  | "db_unavailable"
+  | "internal_error";
+
+export interface ErrorResponse {
+  error: { code: string; message: string; details: Record<string, unknown> };
+}
+
+/** A non-2xx reply with the API's error body. Screens switch on `code`; `message` is for developers. */
+export class ApiError extends Error {
+  readonly code: string;
+  readonly details: Record<string, unknown>;
+
+  constructor(
+    readonly status: number,
+    { code, message, details }: ErrorResponse["error"],
+    /** Seconds, from the Retry-After header. */
+    readonly retryAfter: number | null,
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.details = details;
+  }
+}
+
+/** The backend did not answer at all. */
+export class UnreachableError extends Error {
+  constructor(options?: ErrorOptions) {
+    super(`No answer from ${API_BASE_URL}`, options);
+    this.name = "UnreachableError";
+  }
+}
+
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+
+const TIMEOUT_MS = 10_000;
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+
+const isErrorResponse = (body: unknown): body is ErrorResponse =>
+  isRecord(body) && isRecord(body.error) && typeof body.error.code === "string" && isRecord(body.error.details);
+
+async function request(path: string, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+  } catch (cause) {
+    if (signal?.aborted) throw cause;
+    throw new UnreachableError({ cause });
+  }
+  const body: unknown = await response.json().catch(() => null);
+  return { response, body };
+}
+
+function failure({ status, headers }: Response, body: unknown) {
+  if (!isErrorResponse(body)) return new Error(`Unexpected reply from the API (HTTP ${status})`);
+  const retryAfter = Number(headers.get("Retry-After"));
+  return new ApiError(status, body.error, retryAfter > 0 ? retryAfter : null);
+}
+
+/** GET `/api/v1{path}`. Throws `ApiError`, `UnreachableError`, or a plain `Error` for a malformed reply. */
+export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const { response, body } = await request(path, signal);
+  if (!response.ok || !isRecord(body)) throw failure(response, body);
+  return body as T;
+}
+
+/** Health answers 503 with its normal body when the database is down, so that is a result here. */
+export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  const { response, body } = await request("/health", signal);
+  const isHealth = isRecord(body) && Array.isArray(body.degraded);
+  if (!isHealth || !(response.ok || response.status === 503)) throw failure(response, body);
+  return body as unknown as HealthResponse;
+}

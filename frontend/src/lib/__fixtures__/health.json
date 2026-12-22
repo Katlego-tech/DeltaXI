@@ -1,0 +1,17 @@
+{
+  "gameweek": 12,
+  "generated_at": "2026-11-29T19:55:00Z",
+  "status": "complete",
+  "partial": null,
+  "stale": null,
+  "db": "ok",
+  "redis": "ok",
+  "claude": "configured",
+  "upstream": "ok",
+  "degraded": [],
+  "refresh": {
+    "reference": {"last_success_at": "2026-11-29T19:50:00Z", "last_run_status": "complete", "last_run_at": "2026-11-29T19:50:00Z", "last_error": null},
+    "entry": {"last_success_at": "2026-11-29T19:49:30Z", "last_run_status": "complete", "last_run_at": "2026-11-29T19:49:30Z", "last_error": null},
+    "league": {"last_success_at": "2026-11-29T19:51:10Z", "last_run_status": "complete", "last_run_at": "2026-11-29T19:51:10Z", "last_error": null}
+  }
+}
