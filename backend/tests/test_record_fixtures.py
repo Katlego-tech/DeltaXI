@@ -1,4 +1,4 @@
-"""The fixture recorder: names are replaced before anything is written, and FPL is asked politely."""
+"""The fixture recorder: names are replaced before writing, and FPL is asked politely."""
 
 import copy
 import json
@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
+
 from scripts.record_fixtures import (
     MAX_LEAGUE_ENTRIES,
     USER_AGENT,
@@ -274,13 +275,15 @@ def test_a_league_of_the_wrong_size_is_refused_before_its_picks(size: int) -> No
     fpl = FakeFpl(league_size=size)
     with pytest.raises(RecordingError, match="entries"):
         run(fpl)
-    assert not any("/71" not in r.url.path and "entry/12/" in r.url.path for r in fpl.requests)
+    assert not any(request.url.path.endswith("/picks/") for request in fpl.requests)
 
 
 @pytest.mark.parametrize("gameweek", [2, 3, 99])
 def test_a_gameweek_that_is_not_finished_is_refused(gameweek: int) -> None:
+    fpl = FakeFpl()
     with pytest.raises(RecordingError, match="not finished"):
-        run(FakeFpl(), gameweek)
+        run(fpl, gameweek)
+    assert len(fpl.requests) == 1
 
 
 def test_an_unexpected_status_stops_the_recording() -> None:

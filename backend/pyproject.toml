@@ -40,12 +40,13 @@ known-third-party = ["alembic"]
 "tests/*" = ["S101", "S603", "S608"]
 
 [tool.pyright]
-include = ["app", "alembic", "tests"]
+include = ["app", "alembic", "scripts", "tests"]
 pythonVersion = "3.14"
 typeCheckingMode = "standard"
 
 [tool.mypy]
 python_version = "3.14"
+files = ["app", "scripts"]
 strict = true
 plugins = ["pydantic.mypy"]
 
