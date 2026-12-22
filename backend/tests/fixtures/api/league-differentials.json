@@ -1,0 +1,15 @@
+{
+  "gameweek": 12, "computed_at": "2026-11-29T20:05:00Z", "standings_as_of": "2026-11-29T19:51:10Z",
+  "status": "complete", "partial": null, "stale": null,
+  "league": {"league_id": 900, "name": "Invented league 900", "eligibility": "eligible", "size": 4, "size_cap": 100, "skip_reason": null, "analysed": true},
+  "rival_manager_id": 102, "compared_against": "leader",
+  "rival": {"manager_id": 102, "entry_name": "Invented entry B", "player_name": "Invented manager B", "rank": 1, "total": 702},
+  "me": {"manager_id": 101, "entry_name": "Invented entry A", "player_name": "Invented manager A", "rank": 3, "total": 690},
+  "rows": [
+    {"element_id": 9016, "my_multiplier": 0, "rival_multiplier": 2, "delta": -2, "web_name": "P16", "team_short_name": "INV", "position": "MID"},
+    {"element_id": 9004, "my_multiplier": 1, "rival_multiplier": 0, "delta": 1, "web_name": "P04", "team_short_name": "INV", "position": "MID"},
+    {"element_id": 9008, "my_multiplier": 2, "rival_multiplier": 1, "delta": 1, "web_name": "P08", "team_short_name": "INV", "position": "MID"},
+    {"element_id": 9009, "my_multiplier": 1, "rival_multiplier": 0, "delta": 1, "web_name": "P09", "team_short_name": "INV", "position": "MID"},
+    {"element_id": 9012, "my_multiplier": 0, "rival_multiplier": 1, "delta": -1, "web_name": "P12", "team_short_name": "INV", "position": "MID"}
+  ]
+}

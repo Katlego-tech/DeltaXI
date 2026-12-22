@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
-from app.api import health
+from app.api import health, leagues
 from app.config import Settings
 from app.db import create_engine
 from app.errors import ApiJSONResponse, install_error_handling
@@ -56,6 +56,7 @@ def create_app() -> FastAPI:
     app.add_middleware(BaseHTTPMiddleware, dispatch=_revalidate_always)
 
     app.include_router(health.router, prefix="/api/v1")
+    app.include_router(leagues.router, prefix="/api/v1")
     return app
 
 
