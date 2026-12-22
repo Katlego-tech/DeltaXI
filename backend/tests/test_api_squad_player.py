@@ -627,6 +627,17 @@ async def test_after_a_deadline_the_last_squad_is_served_as_stale(
     assert body == PLAYER_EXAMPLE | {"status": "stale", "stale": stale}
 
 
+async def test_after_a_deadline_the_leagues_follow_the_last_squad(
+    overlay: None, session: Session, db: AsyncSession, redis: Redis, now: datetime
+) -> None:
+    await rebuild(db, redis, [])
+    set_deadlines(session, now, passed=13)
+    body = (await get(f"/players/{P08}")).json()
+    assert (body["status"], body["stale"]["reason"]) == ("stale", "awaiting_ingest")
+    assert body["leagues"][0]["gameweek"] == 12
+    assert body["leagues"][0]["owners"] == LEAGUES_EXAMPLE[0]["owners"]
+
+
 async def test_after_the_last_deadline_the_last_gameweek_is_served(
     overlay: None, session: Session, now: datetime
 ) -> None:
