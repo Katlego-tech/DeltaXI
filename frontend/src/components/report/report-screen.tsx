@@ -4,16 +4,24 @@ import type { ReactNode } from "react";
 import { DataBanners } from "@/components/shell/data-banners";
 import { ErrorState } from "@/components/shell/error-state";
 import { PageHead, PageHeadSkeleton, SquadAsOf } from "@/components/shell/page-head";
+import { useNarrated } from "@/components/shell/use-narrated";
+import { getReport } from "@/lib/api";
 import { timestamp } from "@/lib/format";
 import { FlagSummary, FlagSummarySkeleton } from "./flag-summary";
 import { ReportSummary, ReportSummarySkeleton } from "./report-summary";
 import { SquadTable } from "./squad-table";
 import { TeamFacts } from "./team-facts";
-import { useReport } from "./use-report";
 
 /** Is my squad fit for the next gameweek? `gw` is the one named in the address, if any. */
 export function ReportScreen({ gw }: { gw: string | null }) {
-  const { report, error, isFetching, refetch, paused, checkAgain } = useReport(gw);
+  const {
+    data: report,
+    error,
+    isFetching,
+    refetch,
+    paused,
+    checkAgain,
+  } = useNarrated(["report", gw], (signal) => getReport(gw, signal));
 
   if (report) {
     const { facts, counts, squad_as_of_gameweek } = report;

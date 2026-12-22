@@ -26,12 +26,15 @@ export const moneyChange = (tenths: Nullable<number>) => (tenths === null ? MISS
 /** "75.4" → 75.4% */
 export const percent = (value: Nullable<string>) => (value === null ? MISSING : `${value}%`);
 
-/** "-25.00" → −25.00, "25.00" → +25.00, in percentage points */
-export const netExposure = (value: Nullable<string>) => {
+/** "-25.00" → −25.00, "25.00" → +25.00 */
+export const signedDecimal = (value: Nullable<string>) => {
   if (value === null) return MISSING;
   if (value.startsWith("-")) return MINUS + value.slice(1);
   return /[1-9]/.test(value) ? `+${value}` : value;
 };
+
+/** A net exposure, in percentage points */
+export const netExposure = signedDecimal;
 
 /** 100000 → 100,000 */
 export const integer = (value: Nullable<number>) =>

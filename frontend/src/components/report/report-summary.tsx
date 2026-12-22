@@ -29,7 +29,7 @@ export function ReportSummary({ report: { facts, counts, narrative }, paused, on
           <WrittenBy {...narrative} />
         </>
       ) : (
-        <NarrativeState narrative={narrative} paused={paused} onCheckAgain={checkAgain} />
+        <NarrativeState noun="summary" narrative={narrative} paused={paused} onCheckAgain={checkAgain} />
       )}
     </Section>
   );

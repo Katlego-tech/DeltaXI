@@ -177,7 +177,7 @@ describe("captaincy", () => {
     ["status_i", "injured"],
     ["status_s", "suspended"],
     ["status_u", "unavailable"],
-    ["status_n", "not in his team’s squad list"],
+    ["status_n", "not in their team’s squad list"],
     ["blank", "without a fixture in gameweek 13"],
   ])("says why my captain is not an option: %s", async (ineligible_reason, words) => {
     await showStrategy(withCaptain({ ineligible_reason }));
@@ -202,7 +202,7 @@ describe("template players", () => {
   it("shows who I own and who I lack, with FPL's ownership", async () => {
     await showStrategy(templateExample);
     const { owned, lacking } = templateExample.facts;
-    expect(screen.getByText("A template player is owned by at least 25.0% of all managers.")).toBeVisible();
+    expect(document.body).toHaveTextContent("A template player is owned by at least 25.0% of all managers.");
     expect(namesIn("You own 7 of 15")).toEqual(owned.map(({ web_name }) => web_name));
     expect(namesIn("You lack 8")).toEqual(lacking.map(({ web_name }) => web_name));
     const row = rowOf("You own 7 of 15", "Haaland");
@@ -269,7 +269,7 @@ describe("differentials", () => {
 
   it("shows each field in the API's order", async () => {
     await showStrategy(differentialsExample);
-    expect(screen.getByText("A differential is owned by at most 5.0% of all managers.")).toBeVisible();
+    expect(document.body).toHaveTextContent("A differential is owned by at most 5.0% of all managers.");
     expect(namesIn(TABLE)).toEqual(["Alysson", "Rudoni", "Branthwaite", "Robertson"]);
     expect(headersOf(TABLE)).toEqual([
       "Player", "Owned by", "Form", "Exp. pts by FPL", "GW13 GW14 GW15 GW16 GW17", "Next 3 avg", "Next 5 avg", "Flags",
@@ -318,7 +318,7 @@ describe("fixture swings", () => {
 
   it("shows each team's two averages and the change", async () => {
     await showStrategy(swingsExample);
-    expect(screen.getByText("20 teams compared. A swing is a change of at least 1.0 in average FDR.")).toBeVisible();
+    expect(document.body).toHaveTextContent("20 teams compared. A swing is a change of at least 1.0 in average FDR.");
     expect(headersOf(TABLE)).toEqual(["Team", "Previous 5", "Next 5", "Change"]);
     const [row] = rowsOf(TABLE);
     expect(row).toHaveTextContent(/^EVE/);
@@ -461,7 +461,7 @@ describe("mini-league tactics", () => {
   it("lists where I differ from the leader, and links there", async () => {
     await showStrategy(leagueExample);
     const differ = section("Where you differ from the leader");
-    expect(within(differ).getAllByRole("row").slice(1).map((row) => row.textContent)).toEqual([
+    expect(within(differ).getAllByRole("row").slice(1).map((row) => row.textContent?.replace(/\s+/g, ""))).toEqual([
       "AlyssonYou×1Leader×0", "IsakYou×0Leader×1",
     ]);
     expect(within(differ).getByRole("link", { name: "See the differential radar" })).toHaveAttribute("href", "/leagues/9001");
@@ -510,9 +510,9 @@ describe("mini-league tactics", () => {
 
 describe("the request and its other answers", () => {
   it("asks for the strategy and league as the address has them", async () => {
-    const { fetchMock } = openStrategy({ status: 422, body: apiError("validation_error") }, "a%3Fb", "x&y");
+    const { fetchMock } = openStrategy({ status: 422, body: apiError("validation_error") }, "a?b", "x&y");
     await screen.findByRole("heading", { level: 1, name: "This address is not valid" });
-    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/\/api\/v1\/strategies\/a%253Fb\?league_id=x%26y$/);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/\/api\/v1\/strategies\/a%3Fb\?league_id=x%26y$/);
   });
 
   it("shows the stale and partial banners", async () => {

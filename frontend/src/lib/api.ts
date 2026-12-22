@@ -345,6 +345,165 @@ export interface PlayerResponse extends Envelope {
   leagues: PlayerLeagueView[];
 }
 
+// strategies.md §6.1 and §5, as api.md §5.4 gives them. Pydantic: Verdict and the facts models of app/strategies.
+export type VerdictOutcome = "on_track" | "consider_action" | "not_applicable" | "needs_league_data";
+export interface Verdict {
+  strategy_id: StrategyId;
+  outcome: VerdictOutcome;
+  summary: string;                    // built by code from the facts, no model
+  fact_refs: string[];                // relative to the strategy's facts (§3.8)
+}
+export interface StrategyListItem {
+  strategy_id: StrategyId;
+  title: string;
+  league_id: number | null;           // minileague only
+  league_name: string | null;
+  href: string;                       // the API's detail URL, not an address of this site
+  available: boolean;                 // false when no result was stored for it
+  unavailable_reason: string | null;  // set when available is false; the item then has verdict null
+  status: Status;
+  partial: PartialInfo | null;
+  verdict: Verdict | null;
+  facts_hash: string | null;
+  generated_at: ISODateTime | null;
+}
+export interface StrategyListResponse extends Envelope {
+  generated_at: ISODateTime;          // the oldest item generated_at
+  gameweek: number;                   // G+1
+  squad_as_of_gameweek: number;       // G
+  leagues: LeaguesSummary;
+  strategies: StrategyListItem[];     // registry order; minileague: one per ingested league, or one without a league
+}
+
+interface FactsOf<Id extends StrategyId> { strategy_id: Id; gameweek: number; squad_as_of_gameweek: number }
+type LeagueStatus = "complete" | "partial";
+
+export interface TemplatePlayer extends PlayerLabel {
+  element_id: number;
+  selected_by_percent: DecimalString;
+  status: PlayerStatus;
+  squad_slot: number | null;          // null when I lack them
+}
+export interface TemplateLeaguePlayer { element_id: number; web_name: string; team_short_name: string; ml_own_pct: DecimalString; status: PlayerStatus }
+export interface TemplateLeagueFacts {
+  league_id: number; league_status: LeagueStatus;
+  n_entries: number; expected_entries: number;
+  threshold: DecimalString;
+  pool_size: number; owned_count: number; lacking_count: number;
+  lacking: TemplateLeaguePlayer[];
+}
+export interface TemplateFacts extends FactsOf<"template"> {
+  threshold: DecimalString;
+  pool_size: number; owned_count: number; lacking_count: number;
+  owned: TemplatePlayer[]; lacking: TemplatePlayer[];
+  leagues: TemplateLeagueFacts[];
+}
+
+export type DifferentialFlag = "not_expected_to_play" | "tough_run";
+export interface DifferentialPlayer extends PlayerLabel {
+  element_id: number; squad_slot: number;
+  selected_by_percent: DecimalString; form: DecimalString; ep_next: DecimalString | null;
+  status: PlayerStatus;
+  fixtures: FixtureFact[];
+  next3_avg_fdr: DecimalString | null; next5_avg_fdr: DecimalString | null;
+  flags: DifferentialFlag[];
+}
+export interface DifferentialsFacts extends FactsOf<"differentials"> {
+  threshold: DecimalString; tough_run_threshold: DecimalString;
+  count: number; next_window_gameweeks: number;
+  players: DifferentialPlayer[];
+}
+
+export interface TeamSwing {
+  team_id: number; team_short_name: string;
+  prev5_avg_fdr: DecimalString; next5_avg_fdr: DecimalString;
+  delta: DecimalString;               // signed: negative is easier
+  direction: "easier" | "harder";
+}
+export interface SwingPlayer { element_id: number; web_name: string; team_short_name: string; squad_slot: number; delta: DecimalString }
+export interface FixtureSwingsFacts extends FactsOf<"fixture_swings"> {
+  threshold: DecimalString; teams_evaluated: number;
+  next_window_gameweeks: number; prev_window_gameweeks: number;
+  swings_count: number; swings: TeamSwing[];
+  right_side: SwingPlayer[]; wrong_side: SwingPlayer[];
+}
+
+export interface CaptainLeagueEO { league_id: number; league_status: LeagueStatus; ml_own_pct: DecimalString; ml_eo_pct: DecimalString }
+export type OwnershipTier = "template" | "differential" | "other";
+export interface CaptainOption extends PlayerLabel {
+  rank: number; element_id: number; squad_slot: number;
+  ep_next: DecimalString | null; form: DecimalString;
+  g1_fixture_count: number; g1_avg_fdr: DecimalString;
+  selected_by_percent: DecimalString; ownership_tier: OwnershipTier;
+  status: PlayerStatus; chance_of_playing_next_round: number | null;
+  is_captain: boolean; is_vice_captain: boolean;
+  leagues: CaptainLeagueEO[];         // league_id ascending; [] without league data
+}
+export interface CurrentCaptain {
+  element_id: number; web_name: string;
+  rank: number | null;                // null when not an option
+  eligible: boolean;
+  ineligible_reason: "bench" | "status_i" | "status_s" | "status_u" | "status_n" | "blank" | null;
+  ep_next: DecimalString | null; selected_by_percent: DecimalString;
+}
+export interface CaptaincyFacts extends FactsOf<"captaincy"> {
+  ownership_basis: "selected_by_percent";
+  options_count: number; options: CaptainOption[];
+  captain: CurrentCaptain;
+}
+
+export interface ChipAvailable {
+  name: ChipName;
+  window_start_gameweek: number; window_stop_gameweek: number;
+  gameweeks_left: number; expires_this_gameweek: boolean;
+}
+export interface SpecialGameweek {
+  gameweek: number; kind: "blank" | "double";
+  team_short_names: string[]; squad_player_ids: number[]; squad_player_count: number;
+}
+export interface ChipsFacts extends FactsOf<"chips"> {
+  chips_count: number; chips_available: ChipAvailable[];
+  scan_through_gameweek: number | null;   // null when no chip is left
+  special_gameweeks: SpecialGameweek[];
+  unscheduled_fixture_count: number;
+}
+
+export interface ThreatRow { element_id: number; web_name: string; ml_own_pct: DecimalString; ml_eo_pct: DecimalString; net_exposure_pp: DecimalString; my_multiplier: number }
+export interface DiffRow { element_id: number; web_name: string; my_multiplier: number; rival_multiplier: number }
+export interface MiniLeagueFacts extends FactsOf<"minileague"> {
+  league_id: number;
+  league_status: LeagueStatus | null; n_entries: number | null; expected_entries: number | null;   // null without metrics
+  my_manager_id: number; my_rank: number; my_total: number;
+  leader_manager_id: number; leader_total: number;
+  i_am_leader: boolean; gap: number;
+  lead_over_second: number | null;    // null unless I lead somebody
+  gameweeks_remaining: number;
+  points_per_gw_needed: DecimalString; chase_threshold: DecimalString;
+  compared_against: "leader" | "second" | null;   // null when I am the only entry
+  rank_threats: ThreatRow[]; differentials_vs_leader: DiffRow[];
+}
+export interface NeedsDataFacts extends FactsOf<"minileague"> { missing: "league"[] }
+
+/** For `minileague`, `verdict.outcome` "needs_league_data" means `NeedsDataFacts`. */
+export type StrategyFacts =
+  | TemplateFacts | DifferentialsFacts | FixtureSwingsFacts | CaptaincyFacts | ChipsFacts | MiniLeagueFacts | NeedsDataFacts;
+
+export interface StrategyDetailResponse extends Envelope {
+  generated_at: ISODateTime;          // StrategyResult.generated_at
+  gameweek: number;                   // G+1
+  squad_as_of_gameweek: number;       // G
+  strategy_id: StrategyId;
+  title: string;
+  league: LeagueRef | null;           // minileague only
+  facts_hash: string;
+  squad_facts_hash: string;           // of the report row squad_facts comes from
+  facts: StrategyFacts;
+  verdict: Verdict;
+  narrative: StrategyNarrative;
+  squad_facts: SquadFacts;            // so /squad/... pointers resolve here (§3.8)
+  leagues: LeaguesSummary | null;     // non-null only for minileague
+}
+
 /** The codes this version knows. The contract types `code` as a string, so others may arrive. */
 export type ErrorCode =
   | "not_found"
@@ -471,3 +630,13 @@ export const getRivalSquad = (id: string, entryId: string, gw: string | null, si
 /** Any player, with my squad's facts about them and who has them in my leagues. */
 export const getPlayer = (elementId: string, signal?: AbortSignal) =>
   apiGet<PlayerResponse>(`/players/${encodeURIComponent(elementId)}`, signal);
+
+/** Every strategy applied to my squad. */
+export const getStrategies = (signal?: AbortSignal) => apiGet<StrategyListResponse>("/strategies", signal);
+
+/** One strategy, for a league when it is about one. The API judges both. */
+export const getStrategy = (id: string, leagueId: string | null, signal?: AbortSignal) =>
+  apiGet<StrategyDetailResponse>(
+    `/strategies/${encodeURIComponent(id)}${leagueId === null ? "" : `?league_id=${encodeURIComponent(leagueId)}`}`,
+    signal,
+  );

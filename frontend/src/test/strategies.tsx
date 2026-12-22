@@ -95,7 +95,7 @@ export async function showStrategies(body: StrategyListResponse = listExample) {
 }
 
 export function openStrategy(reply: Reply = { body: captaincyExample }, id = "captaincy", leagueId: string | null = null) {
-  const replies = { [`/strategies/${id}`]: reply };
+  const replies = { [`/strategies/${encodeURIComponent(id)}`]: reply };
   const fetchMock = mockApi(replies);
   return { ...renderWithQueries(<StrategyScreen id={id} leagueId={leagueId} />), fetchMock, replies };
 }

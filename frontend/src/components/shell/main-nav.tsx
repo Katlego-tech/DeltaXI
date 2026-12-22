@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { originOf } from "@/lib/href";
+import { originOf, type Origin } from "@/lib/href";
 import { cn } from "@/lib/utils";
 
 const DESTINATIONS = [
@@ -21,20 +21,20 @@ interface MainNavProps {
 
 /** The query is known only in the browser on pages built ahead, so until then the path alone decides. */
 export const MainNav = (props: MainNavProps) => (
-  <Suspense fallback={<Links {...props} fromLeague={false} />}>
+  <Suspense fallback={<Links {...props} opened={{ gw: null }} />}>
     <LinksForQuery {...props} />
   </Suspense>
 );
 
 function LinksForQuery(props: MainNavProps) {
   const query = useSearchParams();
-  return <Links {...props} fromLeague={originOf((name) => query.get(name)).league !== undefined} />;
+  return <Links {...props} opened={originOf((name) => query.get(name))} />;
 }
 
 /** A player belongs to the screen they were opened from; every other address to the start of its path. */
-function Links({ className, onNavigate, fromLeague }: MainNavProps & { fromLeague: boolean }) {
+function Links({ className, onNavigate, opened }: MainNavProps & { opened: Origin }) {
   const path = usePathname();
-  const pathname = isWithin(path, "/players") ? (fromLeague ? "/leagues" : "/") : path;
+  const pathname = isWithin(path, "/players") ? (opened.strategy ? "/strategies" : opened.league ? "/leagues" : "/") : path;
   return (
     <nav aria-label="Main" className={cn("flex gap-1", className)}>
       {DESTINATIONS.map(({ href, label }) => (

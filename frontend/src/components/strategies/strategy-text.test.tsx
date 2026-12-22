@@ -75,7 +75,7 @@ describe("cited facts", () => {
     expect(meaning()).toHaveTextContent("squad as of gameweek: 12");
   });
 
-  it("finds my captain's values in his row", async () => {
+  it("finds my captain's values in the captain's row", async () => {
     await cite(`${at}/captain/rank`, `${at}/captain/ep_next`);
     const row = screen.getByRole("link", { name: "Haaland" }).closest("tr")!;
     expect(cited()).toHaveLength(2);
