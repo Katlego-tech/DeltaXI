@@ -10,6 +10,10 @@ const RETRIES = 2;
 const mayRecover = (error: Error) =>
   !(error instanceof ApiError) || error.code === "db_unavailable" || error.code === "internal_error";
 
+/** Asks again after `Retry-After` while the API says the data is still being built. */
+export const whenReady = ({ state: { error } }: { state: { error: Error | null } }) =>
+  error instanceof ApiError && error.code === "data_not_ready" && error.retryAfter ? error.retryAfter * 1000 : false;
+
 export function createQueryClient({ retryDelay }: { retryDelay?: number } = {}) {
   return new QueryClient({
     defaultOptions: {
@@ -19,10 +23,7 @@ export function createQueryClient({ retryDelay }: { retryDelay?: number } = {}) 
         networkMode: "always",
         retry: (failures, error) => failures < RETRIES && mayRecover(error),
         ...(retryDelay === undefined ? {} : { retryDelay }),
-        refetchInterval: ({ state: { error } }) =>
-          error instanceof ApiError && error.code === "data_not_ready" && error.retryAfter
-            ? error.retryAfter * 1000
-            : false,
+        refetchInterval: whenReady,
       },
     },
   });

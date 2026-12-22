@@ -1,0 +1,80 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { NarrativeCommon, NarrativeSentence } from "@/lib/api";
+import { describeFact, elementsShowing, type FactDocuments } from "@/lib/facts";
+import { timestamp } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+interface NarrativeTextProps {
+  sentences: NarrativeSentence[];
+  /** What the sentences' fact references point into. */
+  documents: FactDocuments;
+}
+
+/** Claude's sentences as plain text. Pressing a sentence's button marks the facts it cites. */
+export function NarrativeText({ sentences, documents }: NarrativeTextProps) {
+  const [open, setOpen] = useState<{ text: string; elsewhere: string[] } | null>(null);
+  const refs = sentences.find(({ text }) => text === open?.text)?.fact_refs;
+
+  useEffect(() => {
+    const marked = refs?.flatMap(elementsShowing) ?? [];
+    marked.forEach((element) => element.setAttribute("data-cited", ""));
+    return () => marked.forEach((element) => element.removeAttribute("data-cited"));
+  }, [refs, documents]);
+
+  function show({ text, fact_refs }: NarrativeSentence) {
+    const elements = fact_refs.flatMap(elementsShowing);
+    // The phone and the wide table hide some of them.
+    const first = elements.find((element) => element.getClientRects().length) ?? elements[0];
+    first?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    setOpen({ text, elsewhere: fact_refs.filter((pointer) => !elementsShowing(pointer).length) });
+  }
+
+  return (
+    <ul className="max-w-[660px] space-y-2.5 text-reading">
+      {sentences.map((sentence) => {
+        const { text, kind, fact_refs } = sentence;
+        const isOpen = open?.text === text;
+        const count = fact_refs.length;
+        return (
+          <li key={text} className={cn(kind === "general" && "text-muted-foreground")}>
+            <span>{text}</span>{" "}
+            {kind === "general" ? (
+              <span className="text-small">General advice</span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => (isOpen ? setOpen(null) : show(sentence))}
+                className="narrow text-[13px] font-[550] whitespace-nowrap text-mine underline decoration-mine/40 underline-offset-[3px] hover:decoration-current"
+              >
+                {isOpen ? "Hide facts" : `Show ${count} ${count === 1 ? "fact" : "facts"}`}
+              </button>
+            )}
+            {isOpen && open.elsewhere.length > 0 && (
+              <ul className="mt-1 text-small text-muted-foreground">
+                {open.elsewhere.map((pointer) => (
+                  <li key={pointer}>{describeFact(pointer, documents)}</li>
+                ))}
+              </ul>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+type WrittenByProps = Pick<NarrativeCommon, "model" | "generated_at" | "carried_from_generated_at">;
+
+export function WrittenBy({ model, generated_at, carried_from_generated_at: written }: WrittenByProps) {
+  if (!model || !generated_at) return null;
+  return (
+    <p className="mt-3 text-small text-muted-foreground">
+      Written by Claude ({model}){" "}
+      {written
+        ? `${timestamp(written)}, still true at ${timestamp(generated_at)}`
+        : `from the facts on this page, ${timestamp(generated_at)}`}
+    </p>
+  );
+}
