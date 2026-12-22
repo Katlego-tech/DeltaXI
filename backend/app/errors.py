@@ -26,12 +26,20 @@ class ApiJSONResponse(JSONResponse):
 class ApiError(Exception):
     """An error an endpoint answers with on purpose."""
 
-    def __init__(self, code: str, status: int, message: str, details: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        code: str,
+        status: int,
+        message: str,
+        details: dict[str, Any],
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.status = status
         self.message = message
         self.details = details
+        self.headers = headers
 
 
 def error_response(
@@ -60,7 +68,7 @@ def install_error_handling(app: FastAPI) -> None:
 
     @app.exception_handler(ApiError)
     async def handle_api_error(request: Request, exc: ApiError) -> Response:
-        return error_response(exc.code, exc.status, exc.message, exc.details)
+        return error_response(exc.code, exc.status, exc.message, exc.details, exc.headers)
 
     @app.exception_handler(HTTPException)
     @app.exception_handler(StarletteHTTPException)
