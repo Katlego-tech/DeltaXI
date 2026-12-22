@@ -7,7 +7,7 @@ calls FPL, reads the clock or fills in a missing value: incomplete data raises.
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -334,7 +334,7 @@ def derive_facts(rows: StoredRows, gw: int, *, tough_run_fdr: Decimal) -> SquadF
         bank=rows.manager_gameweek.bank,
         squad_value=rows.manager_gameweek.value,
         overall_rank=rows.manager_gameweek.overall_rank,
-        chips_available=_chips_available(rows, gw),
+        chips_available=chips_available(rows.chip_windows, rows.chip_plays, gw),
         players=players,
         holdings={
             element_id: _holding_facts(rows, player, gw - 1)
@@ -358,15 +358,17 @@ def _stored[Row](rows: Mapping[int, Row], key: int, missing: str) -> Row:
     return row
 
 
-def _chips_available(rows: StoredRows, gw: int) -> list[ChipName]:
+def chips_available(
+    windows: Iterable[ChipWindow], plays: Collection[ChipPlay], gw: int
+) -> list[ChipName]:
     """Chips with a window open in `gw` that were not played inside that window."""
     available = {
         window.name
-        for window in rows.chip_windows
+        for window in windows
         if window.start_event <= gw <= window.stop_event
         and not any(
             play.name == window.name and window.start_event <= play.gameweek <= window.stop_event
-            for play in rows.chip_plays
+            for play in plays
         )
     }
     return [name for name in ChipName if name in available]
