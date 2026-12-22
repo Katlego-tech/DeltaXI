@@ -8,7 +8,9 @@ only to test money and chip handling.
 import ast
 import copy
 import json
+import random
 import re
+import unicodedata
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -168,6 +170,42 @@ def check(sentence: Json, payload: Json = PAYLOAD) -> Found:
 
 def rules(sentence: Json, payload: Json = PAYLOAD) -> list[str]:
     return [rule for rule, _ in check(sentence, payload)]
+
+
+def captaincy_payload() -> Json:
+    """The captaincy worked example of the strategies design, cut to the facts cited here."""
+    facts = "/strategies/captaincy/facts"
+    captain = {"element_id": 411, "web_name": "Haaland", "rank": 8, "ep_next": "3.8"}
+    option = {"rank": 1, "element_id": 52, "web_name": "Alysson", "squad_slot": 7}
+    refs = ("squad_as_of_gameweek", "options_count", *(f"captain/{key}" for key in captain))
+    return {
+        "gameweek": 13,
+        "squad_as_of_gameweek": 12,
+        "squad": {"players": {}},
+        "strategies": {
+            "captaincy": {
+                "facts": {
+                    "squad_as_of_gameweek": 12,
+                    "options_count": 11,
+                    "options": [option],
+                    "captain": captain,
+                },
+                "verdict": {
+                    "strategy_id": "captaincy",
+                    "outcome": "consider_action",
+                    "summary": "Your GW12 captain Haaland ranks 8 of 11 options "
+                    "(3.8 expected points, selected by 75.4%).",
+                    "fact_refs": [f"{facts}/{ref}" for ref in refs],
+                },
+            }
+        },
+    }
+
+
+def check_captaincy(sentence: Json) -> Found:
+    output = good_strategy() | {"strategy_id": "captaincy", "application": [sentence] * 2}
+    violations = validate(output, captaincy_payload(), CATALOGUE, "strategy", "captaincy")
+    return [(v.rule, token(v)) for v in violations if v.sentence_index == 2]
 
 
 def edited(payload: Json, pointer: str, value: object) -> Json:
@@ -374,6 +412,52 @@ def test_r1_forty_words_pass() -> None:
     assert rules(specific(text + " indeed", CAPTAIN, FORM)) == ["R1"]
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Wi\u200brtz and Haaland have form 3.8.",
+        "Haaland has form 3.\u200d8.",
+        "Haaland has form 3.8 and is in\u2060jured.",
+        "Haaland has form 3.8 and is guaran\u00adteed.",
+        "\ufeffHaaland has form 3.8.",
+        "Haaland has\tform 3.8.",
+        "Haaland has form 3.8\x00.",
+    ],
+)
+def test_r1_invisible_and_control_characters(text: str) -> None:
+    assert "R1" in rules(specific(text, FORM))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Wirt\u0437 and Haaland have form 3.8.",  # Cyrillic ze
+        "Haaland has form 3.8, \u0391lysson too.",  # Greek capital alpha
+        "Haaland has form 3.8, \u4e2d.",
+    ],
+)
+def test_r1_letters_of_another_script(text: str) -> None:
+    assert rules(specific(text, FORM)) == ["R1"]
+
+
+def test_r1_every_catalogue_name_is_written_in_accepted_characters() -> None:
+    names = [n for p in CATALOGUE.players for n in (p.web_name, p.first_name, p.second_name)]
+    for start in range(0, len(names), 5):
+        assert "R1" not in rules(specific(", ".join(names[start : start + 5]), FORM))
+
+
+def test_marks_without_a_combining_class_do_not_hide_a_name() -> None:
+    assert check(specific("Wi\u034frt\ufe0fz and Haaland have form 3.8.", FORM)) == [
+        ("R4", "wirtz")
+    ]
+
+
+def test_r1_a_name_ending_in_a_full_stop_is_not_a_sentence_end() -> None:
+    text = "Haaland has form 3.8, unlike Bruno G. and Matheus N. this week."
+    assert check(specific(text, FORM)) == [("R4", "bruno g."), ("R4", "matheus n.")]
+    assert "R1" in rules(specific("Unlike Bruno G. he starts. Haaland has form 3.8.", FORM))
+
+
 def test_r1_empty_text() -> None:
     assert "R1" in rules(specific("", FORM))
 
@@ -553,6 +637,37 @@ def test_r4_shared_name_passes_when_one_bearer_is_cited() -> None:
     assert validate(output, PAYLOAD, catalogue, "report") == []
 
 
+def test_r4_letters_that_do_not_decompose() -> None:
+    for name in ("Odegaard", "Ødegaard", "ODEGAARD"):
+        assert check(specific(f"{name} and Haaland have form 3.8.", FORM)) == [("R4", "odegaard")]
+    assert check(specific("Kadioglu and Haaland have form 3.8.", FORM)) == [("R4", "kadioglu")]
+    assert check(specific("Dorde and Haaland have form 3.8.", FORM)) == [("R4", "dorde")]
+
+
+def test_r5_a_namesake_does_not_lend_his_team() -> None:
+    namesake = CataloguePlayer(9001, "Haaland", "Test", "Haaland", 1)
+    catalogue = Catalogue(players=(*CATALOGUE.players, namesake), teams=CATALOGUE.teams)
+    output = good_report()
+    for team, expected in (("MCI", []), ("ARS", [("R5", "ars")])):
+        output["sentences"][4] = specific(f"Haaland of {team} has form 3.8.", FORM)
+        found = validate(output, PAYLOAD, catalogue, "report")
+        assert [(v.rule, token(v)) for v in found] == expected
+
+
+def test_nested_facts_belong_to_the_player_row_they_sit_in() -> None:
+    alysson = PAYLOAD["squad"]["players"]["52"]
+    row = {key: alysson[key] for key in ("element_id", "web_name", "fixtures")}
+    payload = copy.deepcopy(STRATEGY_PAYLOAD)
+    payload["strategies"]["template"]["facts"]["players"] = [row]
+    fixture = f"{TEMPLATE}/facts/players/0/fixtures/0"
+    refs = (f"{fixture}/opponent_short_name", f"{fixture}/venue")
+    output = good_strategy()
+    output["application"][1] = specific("Alysson is at home to EVE.", *refs)
+    assert check_strategy(output, payload) == []
+    output["application"][1] = specific("Haaland is at home to EVE.", *refs)
+    assert [v.rule for v in check_strategy(output, payload)] == ["R4", "R4b", "R5", "R9"]
+
+
 def test_r4_names_match_whole_words_only() -> None:
     assert rules(specific("Haaland has a price of £15.7m.", f"{HAALAND}/now_cost")) == []
 
@@ -658,6 +773,8 @@ def test_r6_accepted_forms(text: str, field: str) -> None:
         ("Haaland starts at 15:00.", "form", "15:00"),
         ("Haaland starts at 3pm.", "form", "3pm"),
         ("Haaland has form ٣.", "form", "٣"),
+        ("Haaland has form .5.", "form", ".5"),
+        ("Haaland costs £.5m.", "now_cost", ".5"),
         ("Haaland has 411 points.", "element_id", "411"),
     ],
 )
@@ -796,36 +913,10 @@ def test_r8_expected_points_carry_fpls_label() -> None:
 
 
 def test_r8_expected_points_reached_through_the_verdict_carry_the_label() -> None:
-    """The captaincy verdict of the strategies worked example, with the leaves it cites."""
-    facts = "/strategies/captaincy/facts"
-    captain = {"element_id": 411, "web_name": "Haaland", "rank": 8, "ep_next": "3.8"}
-    refs = ("squad_as_of_gameweek", "options_count", *(f"captain/{key}" for key in captain))
-    payload = {
-        "gameweek": 13,
-        "squad_as_of_gameweek": 12,
-        "squad": {"players": {}},
-        "strategies": {
-            "captaincy": {
-                "facts": {"squad_as_of_gameweek": 12, "options_count": 11, "captain": captain},
-                "verdict": {
-                    "strategy_id": "captaincy",
-                    "outcome": "consider_action",
-                    "summary": "Your GW12 captain Haaland ranks 8 of 11 options "
-                    "(3.8 expected points, selected by 75.4%).",
-                    "fact_refs": [f"{facts}/{ref}" for ref in refs],
-                },
-            }
-        },
-    }
-    output = good_strategy() | {"strategy_id": "captaincy"}
     summary = "/strategies/captaincy/verdict/summary"
-    for text, expected in (
-        ("Your GW12 captain Haaland ranks 8 of 11 with 3.8 expected points.", ["R8"]),
-        ("Your GW12 captain Haaland ranks 8 of 11 with 3.8 for FPL's expected points.", []),
-    ):
-        output["application"] = [specific(text, summary)] * 2
-        violations = validate(output, payload, CATALOGUE, "strategy", "captaincy")
-        assert [v.rule for v in violations if v.sentence_index == 2] == expected
+    text = "Your GW12 captain Haaland ranks 8 of 11 with 3.8"
+    assert check_captaincy(specific(f"{text} expected points.", summary)) == [("R8", None)]
+    assert check_captaincy(specific(f"{text} for FPL's expected points.", summary)) == []
 
 
 # --------------------------------------------------------------------------- R9
@@ -872,7 +963,26 @@ def test_r9_unavailable_and_ruled_out() -> None:
 
 
 def test_r9_vice_is_not_backed_by_the_captaincy() -> None:
-    assert check(specific("Haaland is vice-captain.", CAPTAIN)) == [("R9", "vice")]
+    assert check(specific("Haaland is vice-captain.", CAPTAIN)) == [("R9", "vice-captain")]
+
+
+def test_r9_captain_is_not_backed_by_the_vice_captaincy() -> None:
+    vice = f"{TAVERNIER}/is_vice_captain"
+    assert check(specific("Tavernier is captain.", vice)) == [("R9", "captain")]
+    assert check(specific("Tavernier is vice captain.", vice)) == []
+
+
+def test_r9_captain_is_not_backed_by_the_strategy_id() -> None:
+    facts = "/strategies/captaincy/facts"
+    assert check_captaincy(specific("Haaland is captain.", f"{facts}/captain/web_name")) == []
+    assert check_captaincy(specific("Alysson is captain.", f"{facts}/options/0/web_name")) == [
+        ("R9", "captain")
+    ]
+
+
+def test_r9_bench_is_backed_by_the_bench_count() -> None:
+    assert check(specific("4 players sit on the bench.", "/counts/bench")) == []
+    assert check(specific("11 players are on the bench.", "/counts/starters")) == [("R9", "bench")]
 
 
 def test_r9_direction_must_match_the_sign() -> None:
@@ -907,6 +1017,101 @@ def test_violations_are_ordered_and_repeatable() -> None:
         ("R6", 1, "8.2"),
     ]
     assert check_report(output) == violations
+
+
+def test_long_digit_runs_are_violations_not_errors() -> None:
+    digits = "9" * 5_000
+    assert "R7" in rules(specific(f"Haaland plays at home in GW{digits}.", VENUE))
+    assert "R6" in rules(specific(f"Haaland has form {digits}.", FORM))
+    assert "R6" in rules(specific(f"Haaland costs £{digits}.9m.", f"{HAALAND}/now_cost"))
+    assert rules(specific("Haaland has form 3.8.", FORM, f"/squad/flags/{digits}")) == ["R2"]
+    output = good_report() | {"gameweek": 10**5_000}
+    assert [(v.rule, v.sentence_index) for v in check_report(output)] == [("R7", None)]
+
+
+HOSTILE = (
+    *(
+        "\x00",
+        "\t",
+        "\n",
+        "\x1b",
+        "\x85",
+        "\u00ad",
+        "\u200b",
+        "\u200d",
+        "\u2028",
+        "\u202e",
+        "\ufeff",
+    ),
+    *(
+        "\uff11\uff12",
+        "\u0663",
+        "\u00b2",
+        "\u00bd",
+        "\u2163",
+        "\u0131",
+        "\u017f",
+        "\u212a",
+        "\u1e9e",
+        "\u0130",
+    ),
+    *("\u0410", "\u03b1", "\u4e2d", "\u05d0", "\u0301", "\u034f", "\ufe0f", "\U0001f600", "\ud800"),
+    *(
+        "GW",
+        "Game week ",
+        "GW f\u0131ve",
+        "\u00a3",
+        ".5",
+        "1,2345",
+        "%",
+        "18k",
+        "15:00",
+        "3rd",
+        "£15.7m",
+    ),
+    *(
+        "Haaland",
+        "Bruno G. ",
+        "LEE",
+        "vice-",
+        "captain",
+        "bench",
+        "up",
+        " ",
+        ". ",
+        "'",
+        "<",
+        "~",
+        "/",
+    ),
+    *("9" * 5_000, "x" * 5_000, "0" * 5_000),
+)
+
+
+def test_hostile_text_never_raises_and_hidden_characters_never_pass() -> None:
+    chance = random.Random(20261222)  # noqa: S311
+
+    def hostile(prefix: str = "") -> str:
+        return prefix + "".join(chance.choices(HOSTILE, k=chance.randint(1, 6)))
+
+    for _ in range(150):
+        output = good_report()
+        texts = [hostile("Haaland has form 3.8 "), hostile()]
+        kinds = [chance.choice(["specific", "general"]) for _ in texts]
+        output["sentences"][1:3] = [
+            {"text": text, "kind": kind, "fact_refs": [FORM, hostile("/squad/flags/"), hostile()]}
+            for text, kind in zip(texts, kinds, strict=True)
+        ]
+        flagged = {v.sentence_index for v in check_report(output)}
+        for index, text in enumerate(texts, start=1):
+            if any(unicodedata.category(c) in ("Cc", "Cf") for c in text):
+                assert index in flagged, ascii(text)
+        output[hostile()] = hostile()
+        assert check_report(output)
+        for character in "\x00\x1b\u00ad\u200b\u202e\ufeff":
+            at = chance.randint(0, 22)
+            clean = "Haaland's form is 3.8."
+            assert "R1" in rules(specific(clean[:at] + character + clean[at:], FORM))
 
 
 def test_validate_leaves_its_inputs_alone() -> None:
