@@ -17,6 +17,16 @@ CHIP_NAMES: Mapping[ChipName, str] = {
     ChipName.bboost: "Bench boost",
     ChipName.triple_captain: "Triple captain",
 }
+# Why my captain is not an option, by `IneligibleReason`: the words of `reasonOf` in the frontend's
+# `captaincy-facts.tsx`.
+INELIGIBLE_REASONS: Mapping[str, str] = {
+    "bench": "on your bench",
+    "status_i": "injured",
+    "status_s": "suspended",
+    "status_u": "unavailable",
+    "status_n": "not in their team\u2019s squad list",
+    "blank": "without a fixture in gameweek {gameweek}",
+}
 
 
 def fdr_values(fixtures: Sequence[Fixture], team_id: int, lo_gw: int, hi_gw: int) -> list[int]:

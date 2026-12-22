@@ -23,7 +23,7 @@ from app.strategies import (
     expect_facts,
     needs_data_verdict,
 )
-from app.strategies._common import NOT_EXPECTED_TO_PLAY, STARTERS
+from app.strategies._common import INELIGIBLE_REASONS, NOT_EXPECTED_TO_PLAY, STARTERS
 
 
 class OwnershipTier(StrEnum):
@@ -251,8 +251,9 @@ def _summary(facts: CaptaincyFacts) -> str:
     if captain.rank == 1:
         return f"{subject} is the top-ranked option ({numbers})."
     top_option = f"Top option: {top.web_name} ({_numbers(top)})."
-    if captain.rank is None:
-        return f"{subject} is not a captain option ({captain.ineligible_reason}). {top_option}"
+    if captain.ineligible_reason is not None:
+        reason = INELIGIBLE_REASONS[captain.ineligible_reason].format(gameweek=facts.gameweek)
+        return f"{subject} is not a captain option ({reason}). {top_option}"
     return (
         f"{subject} ranks {captain.rank} of {facts.options_count} options ({numbers}). {top_option}"
     )
