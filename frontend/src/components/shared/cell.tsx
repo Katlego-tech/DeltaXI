@@ -7,6 +7,9 @@ import { cn } from "@/lib/utils";
  */
 export const CELL = "narrow block p-0 text-left align-middle font-normal desk:table-cell desk:h-12 desk:border-t desk:border-rule";
 
+/** The name a row is about: wider than the figures beside it. */
+export const ROW_NAME = "text-reading leading-[21px] font-[650] [font-stretch:96%]";
+
 interface CellProps {
   /** The column's name on a phone. */
   label: string;
@@ -20,5 +23,21 @@ export function Cell({ label, className, children }: CellProps) {
       <span className="block text-small leading-[15px] text-muted-foreground desk:hidden">{label}</span>
       {children}
     </td>
+  );
+}
+
+export function ColumnHeader({ right, className, children }: { right?: boolean; className?: string; children: ReactNode }) {
+  return (
+    <th
+      role="columnheader"
+      scope="col"
+      className={cn(
+        "narrow p-0 pb-2 text-left align-bottom text-small font-medium text-muted-foreground",
+        right && "text-right",
+        className,
+      )}
+    >
+      {children}
+    </th>
   );
 }

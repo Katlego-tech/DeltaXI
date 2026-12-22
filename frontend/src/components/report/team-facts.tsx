@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Skeleton } from "@/components/shared/skeleton";
 import type { ChipName, SquadFacts } from "@/lib/api";
 import { integer, money } from "@/lib/format";
-import { Section } from "./section";
+import { Section } from "@/components/shared/section";
 
 const CHIPS: Record<ChipName, string> = {
   wildcard: "Wildcard",
