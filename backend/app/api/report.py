@@ -19,6 +19,7 @@ from app.freshness import (
     status_of,
 )
 from app.gameweeks import current_gameweek, next_deadline
+from app.ingest import UNKNOWN_ENTRY_ERROR
 from app.models import IngestionRun, Manager, NarrativeStatus, Report, RunKind
 from app.report.facts import (
     LAST_GAMEWEEK,
@@ -33,7 +34,6 @@ from app.snapshots import read_report
 router = APIRouter()
 
 RETRY_AFTER_SECONDS = 10
-UNKNOWN_ENTRY_ERROR = "FPL has no entry"  # how a refresh of an entry that does not exist ends
 
 
 class ReportResponse(Envelope):

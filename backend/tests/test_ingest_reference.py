@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 from fake_fpl import FETCHED_AT, RESPONSE_SECONDS, FakeClock, FakeFpl, ok, recorded
+from ingest_rows import stored, when
 from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import SQLModel, func, select
@@ -73,16 +74,6 @@ async def counts(db: AsyncSession) -> dict[str, int]:
         table.__name__: (await db.exec(select(func.count()).select_from(table))).one()
         for table in REFERENCE_TABLES
     }
-
-
-async def stored[Row: SQLModel](db: AsyncSession, table: type[Row]) -> list[Row]:
-    """Every row, read again from the database."""
-    again = {"populate_existing": True}
-    return list((await db.exec(select(table), execution_options=again)).all())
-
-
-def when(text: str | None) -> datetime | None:
-    return None if text is None else datetime.fromisoformat(text)
 
 
 async def snapshots_by_key(db: AsyncSession) -> dict[tuple[int, int], dict[str, Any]]:
