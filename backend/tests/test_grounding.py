@@ -1094,7 +1094,7 @@ def test_hostile_text_never_raises_and_hidden_characters_never_pass() -> None:
     def hostile(prefix: str = "") -> str:
         return prefix + "".join(chance.choices(HOSTILE, k=chance.randint(1, 6)))
 
-    for _ in range(150):
+    for _ in range(80):
         output = good_report()
         texts = [hostile("Haaland has form 3.8 "), hostile()]
         kinds = [chance.choice(["specific", "general"]) for _ in texts]

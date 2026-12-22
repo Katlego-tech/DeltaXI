@@ -78,21 +78,26 @@ class StrategyExplanation(_Strict):
 
 # ------------------------------------------------------------------- text and names
 
-_PUNCTUATION = str.maketrans(
-    dict.fromkeys("\u2018\u2019\u02bc`", "'")
+_MODIFIER_APOSTROPHE = "\u02bc"
+_UNIFORM = str.maketrans(
+    dict.fromkeys(f"\u2018\u2019{_MODIFIER_APOSTROPHE}`", "'")
     | dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-")
+    # Letters that Unicode does not decompose.
+    | {"ø": "o", "đ": "d", "ð": "d", "\u0131": "i", "ł": "l", "ß": "ss", "æ": "ae", "œ": "oe"}
+    | {"Ø": "O", "Đ": "D", "Ð": "D", "Ł": "L", "ẞ": "SS", "Æ": "AE", "Œ": "OE"}
+    | {"þ": "th", "Þ": "TH"}
 )
 
 
 def _normalise(text: str) -> str:
     """Accents, apostrophes, dashes and spacing made uniform; case kept.
 
-    Characters whose case-folded form is longer ("ß") are folded here, so that folding the
-    result never moves an offset.
+    Characters whose case-folded form is longer are folded here, so that folding the result
+    never moves an offset.
     """
-    decomposed = unicodedata.normalize("NFKD", text.translate(_PUNCTUATION))
-    bare = "".join(c for c in decomposed if not unicodedata.combining(c))
-    uniform = " ".join(bare.translate(_PUNCTUATION).split())
+    decomposed = unicodedata.normalize("NFKD", text.translate(_UNIFORM))
+    bare = "".join(c for c in decomposed if not unicodedata.category(c).startswith("M"))
+    uniform = " ".join(bare.translate(_UNIFORM).split())
     return "".join(c if len(c.casefold()) == 1 else c.casefold() for c in uniform)
 
 
@@ -302,7 +307,7 @@ class _Number:
 
 def _money(match: re.Match[str]) -> tuple[_TokenKind, Decimal | None]:
     exact = _EXACT_MONEY.fullmatch(match[0])
-    return ("money", Decimal(exact[1]) * 10) if exact else ("invalid", None)
+    return ("money", Decimal(exact[1].replace(".", ""))) if exact else ("invalid", None)
 
 
 def _digits(match: re.Match[str]) -> tuple[_TokenKind, Decimal | None]:
@@ -328,6 +333,7 @@ _NUMBER_STEPS: tuple[
     (re.compile(r"\b[0-9]+(st|nd|rd|th)\b", re.IGNORECASE), _invalid),
     (_MONEY, _money),
     (_NUMBER, _digits),
+    (re.compile(r"(?<![0-9])\.[0-9]+"), _invalid),
     (re.compile(r"(?:(?![0-9])\d)+"), _invalid),  # only the digits 0-9 can be compared
     (re.compile(rf"\b(?:{'|'.join(_NUMBER_WORDS)})\b", re.IGNORECASE), _word),
     (re.compile(rf"\b(?:{'|'.join(_UNGROUNDABLE_WORDS)})\b", re.IGNORECASE), _invalid),
@@ -345,13 +351,13 @@ def _numbers(text: str) -> list[_Number]:
     return sorted(found, key=lambda number: number.offset)
 
 
-def _gameweeks(text: str) -> list[tuple[int, str, int]]:
+def _gameweeks(text: str) -> list[tuple[int, str, Decimal]]:
     """(offset, token, gameweek) for every gameweek mention."""
     return [
         (
             m.start(),
             m[0].casefold(),
-            int(m[1]) if m[1].isdigit() else _NUMBER_WORDS[m[1].casefold()],
+            Decimal(_NUMBER_WORDS.get(m[1].casefold(), m[1])),
         )
         for m in _GAMEWEEK.finditer(text)
     ]
@@ -372,7 +378,7 @@ class _Node:
     path: _Path
     value: Any
     key: str  # the object key it sits under; a list item takes its list's key
-    parent: Any
+    owner: int | None  # `element_id` of the nearest enclosing object that has one
 
 
 @dataclass(frozen=True)
@@ -382,6 +388,10 @@ class _Leaf:
     value: Any
     owner: int | None  # the player it is about
     direct: bool  # cited itself, not through a verdict summary
+
+
+def _is_integer(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _segments(pointer: str) -> _Path | None:
@@ -396,13 +406,16 @@ def _child(node: _Node, segment: str) -> _Node | None:
     if segment == "-":
         return None
     if isinstance(node.value, dict) and segment in node.value:
-        return _Node(path, node.value[segment], segment, node.value)
+        player_id = node.value.get("element_id")
+        owner = player_id if _is_integer(player_id) else node.owner
+        return _Node(path, node.value[segment], segment, owner)
     if (
         isinstance(node.value, list)
+        and len(segment) <= len(str(len(node.value)))  # int() refuses very long digit runs
         and _ARRAY_INDEX.fullmatch(segment)
         and int(segment) < len(node.value)
     ):
-        return _Node(path, node.value[int(segment)], node.key, node.value)
+        return _Node(path, node.value[int(segment)], node.key, node.owner)
     return None
 
 
@@ -416,26 +429,15 @@ def _resolve(pointer: str, payload: Mapping[str, Any]) -> _Node | None:
     return node
 
 
-def _owner(node: _Node, payload: Mapping[str, Any]) -> int | None:
-    match node.path:
-        case ("squad", "players", player_id, *_):
-            return int(player_id)
-        case ("squad", "flags", index, *_):
-            owner = payload["squad"]["flags"][int(index)]["element_id"]
-        case _:
-            owner = node.parent.get("element_id") if isinstance(node.parent, dict) else None
-    return owner if isinstance(owner, int) else None
-
-
-def _leaves(node: _Node, payload: Mapping[str, Any], *, direct: bool) -> Iterator[_Leaf]:
+def _leaves(node: _Node, *, direct: bool) -> Iterator[_Leaf]:
     if isinstance(node.value, dict | list):
         names = node.value if isinstance(node.value, dict) else map(str, range(len(node.value)))
         for name in names:
             child = _child(node, name)
             if child:
-                yield from _leaves(child, payload, direct=direct)
+                yield from _leaves(child, direct=direct)
     else:
-        yield _Leaf(node.path, node.key, node.value, _owner(node, payload), direct)
+        yield _Leaf(node.path, node.key, node.value, node.owner, direct)
 
 
 def _verdict_refs(strategy_id: str, payload: Mapping[str, Any]) -> list[str]:
@@ -461,18 +463,14 @@ def _cited_leaves(refs: Sequence[str], payload: Mapping[str, Any]) -> list[_Leaf
         node = _resolve(ref, payload)
         if node is None:
             continue
-        direct |= {leaf.path: leaf for leaf in _leaves(node, payload, direct=True)}
+        direct |= {leaf.path: leaf for leaf in _leaves(node, direct=True)}
         match node.path:
             case ("strategies", strategy_id, "verdict", "summary"):
                 for verdict_ref in _verdict_refs(strategy_id, payload):
                     if cited := _resolve(verdict_ref, payload):
-                        leaves = _leaves(cited, payload, direct=False)
+                        leaves = _leaves(cited, direct=False)
                         expanded |= {leaf.path: leaf for leaf in leaves}
     return list((expanded | direct).values())
-
-
-def _is_integer(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _is_money(leaf: _Leaf) -> bool:
@@ -524,14 +522,18 @@ class _Pool:
         }
 
     @cached_property
-    def gameweeks(self) -> set[int]:
+    def gameweeks(self) -> set[Decimal]:
         stated = {
-            leaf.value
+            Decimal(leaf.value)
             for leaf in self.leaves
             if (leaf.key == "gameweek" or leaf.key.endswith("_gameweek"))
             and _is_integer(leaf.value)
         }
-        counted = {int(leaf.key) for leaf in self.leaves if leaf.path[-2:-1] == ("fixture_counts",)}
+        counted = {
+            Decimal(leaf.key)
+            for leaf in self.leaves
+            if leaf.path[-2:-1] == ("fixture_counts",) and _DECIMAL_STRING.fullmatch(leaf.key)
+        }
         return stated | counted
 
     def teams(self, catalogue: Catalogue) -> set[int]:
@@ -634,16 +636,32 @@ def _availability(status: str, kind: str) -> Callable[[_Pool, re.Pattern[str]], 
 
 
 def _captaincy(pool: _Pool, word: re.Pattern[str]) -> bool:
-    return pool.says(word) or any(
-        "captain" in "/".join(leaf.path)
-        or (isinstance(leaf.value, str) and "captain" in leaf.value.casefold())
+    """The armband itself, or a strategy's captain facts; not the strategy's own id."""
+    flags = {"is_captain", "is_vice_captain"}
+    return (
+        pool.holds("is_captain", True)
+        or pool.says(word)
+        or any(
+            leaf.path[0] == "strategies"
+            and any("captain" in segment and segment not in flags for segment in leaf.path[2:])
+            for leaf in pool.leaves
+        )
+    )
+
+
+def _bench(pool: _Pool, _: re.Pattern[str]) -> bool:
+    return any(
+        leaf.path[-1] == "bench"
+        or (
+            leaf.key == "squad_slot" and _is_integer(leaf.value) and leaf.value > LAST_STARTING_SLOT
+        )
         for leaf in pool.leaves
     )
 
 
-def _slot(accepts: Callable[[int], bool]) -> Callable[[_Pool, re.Pattern[str]], bool]:
-    return lambda pool, _: any(
-        leaf.key == "squad_slot" and _is_integer(leaf.value) and accepts(leaf.value)
+def _starting(pool: _Pool, _: re.Pattern[str]) -> bool:
+    return any(
+        leaf.key == "squad_slot" and _is_integer(leaf.value) and leaf.value <= LAST_STARTING_SLOT
         for leaf in pool.leaves
     )
 
@@ -662,10 +680,13 @@ _CLAIMS: tuple[tuple[re.Pattern[str], Callable[[_Pool, re.Pattern[str]], bool]],
         (r"doubt\w*", _availability("d", "doubtful")),
         (r"unavailable", _availability("u", "unavailable")),
         (r"ruled\s+out", _availability("n", "unavailable")),
-        (r"captain\w*", _captaincy),
-        (r"vice", lambda pool, word: pool.holds("is_vice_captain", True) or pool.says(word)),
-        (r"bench\w*", _slot(lambda slot: slot > LAST_STARTING_SLOT)),
-        (r"starter|starting", _slot(lambda slot: slot <= LAST_STARTING_SLOT)),
+        (r"(?<!\bvice[ -])captain\w*", _captaincy),
+        (
+            r"vice(?:[ -]captain\w*)?",
+            lambda pool, word: pool.holds("is_vice_captain", True) or pool.says(word),
+        ),
+        (r"bench\w*", _bench),
+        (r"starter|starting", _starting),
         (r"home", lambda pool, _: pool.holds("venue", "H")),
         (r"away", lambda pool, _: pool.holds("venue", "A")),
         (r"up|gained|gains|rose|rises|risen|increased", _direction(lambda value: value > 0)),
@@ -681,7 +702,7 @@ _CLAIMS: tuple[tuple[re.Pattern[str], Callable[[_Pool, re.Pattern[str]], bool]],
 type _Finding = tuple[str, int, str]  # rule, offset in the sentence, detail
 
 _LINE_BREAK = re.compile(r"[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
-_NEXT_SENTENCE = re.compile(r"[.!?\u2026][\"'\u2019\u201d)\]]*\s+\S")
+_NEXT_SENTENCE = re.compile(r"[.!?][\"'\u201d)\]]*\s+\S")
 _MARKUP_OR_LINK = re.compile(
     r"[<>]|://|\bmailto:|\bwww\.|\b[a-z0-9-]+\.(?:com|org|net|io|co\.uk)\b", re.IGNORECASE
 )
@@ -693,8 +714,24 @@ def _quote(what: str, token: str) -> str:
     return f"{what} token='{token}'"
 
 
-def _shape(sentence: Sentence) -> Iterator[_Finding]:
-    """R1, per sentence."""
+def _characters(text: str) -> Iterator[_Finding]:
+    """R1: nothing invisible, and no look-alike letter from another script.
+
+    Rejected and not stripped, because the text is shown as it was written.
+    """
+    for offset, c in enumerate(text):
+        if unicodedata.category(c) in ("Cc", "Cf") and not _LINE_BREAK.match(c):
+            yield "R1", offset, f"text has the invisible or control character U+{ord(c):04X}"
+            break
+    for offset, c in enumerate(text):
+        latin = unicodedata.name(c, "").startswith("LATIN") or c == _MODIFIER_APOSTROPHE
+        if unicodedata.category(c).startswith("L") and not latin:
+            yield "R1", offset, f"text has the letter U+{ord(c):04X}, which is not Latin script"
+            break
+
+
+def _shape(sentence: Sentence, without_names: str) -> Iterator[_Finding]:
+    """R1, per sentence. A name may end in a full stop, so `without_names` masks them."""
     text = sentence.text
     words = len(text.split())
     if not 1 <= len(text) <= MAX_CHARACTERS:
@@ -703,8 +740,9 @@ def _shape(sentence: Sentence) -> Iterator[_Finding]:
         yield "R1", 0, f"text has {words} words, allowed at most {MAX_WORDS}"
     if _LINE_BREAK.search(text):
         yield "R1", 0, "text has a line break"
-    elif match := _NEXT_SENTENCE.search(text):
+    elif match := _NEXT_SENTENCE.search(without_names):
         yield "R1", match.start(), "text holds more than one sentence"
+    yield from _characters(text)
     if match := _MARKUP_OR_LINK.search(unicodedata.normalize("NFKC", text)):
         yield "R1", match.start(), f"text has {_quote('markup or a link:', match[0].casefold())}"
     if len(sentence.fact_refs) > MAX_REFS:
@@ -830,10 +868,17 @@ def _sentence(
     sentence: Sentence, payload: Mapping[str, Any], catalogue: Catalogue
 ) -> Iterator[_Finding]:
     text = _normalise(sentence.text)
-    players, _ = _mentions(text.casefold(), catalogue.player_names)
+    players, without_names = _mentions(text.casefold(), catalogue.player_names)
     teams = _team_mentions(text, catalogue)
-    named = frozenset(player_id for player in players for player_id in player.ids)
     leaves = _cited_leaves(sentence.fact_refs, payload)
+    owners = {leaf.owner for leaf in leaves}
+    # Of several players who share a name, only those the sentence cites are meant.
+    named = frozenset(
+        player_id
+        for player in players
+        for player_id in player.ids
+        if len(player.ids) == 1 or player_id in owners
+    )
     in_pool = [leaf.owner is None or leaf.owner in named for leaf in leaves]
     pool = _Pool(
         leaves=tuple(leaf for leaf, kept in zip(leaves, in_pool, strict=True) if kept),
@@ -841,7 +886,7 @@ def _sentence(
         named=named,
     )
 
-    yield from _shape(sentence)
+    yield from _shape(sentence, without_names)
     yield from _references(sentence, payload)
     yield from _banned(sentence, text, leaves, pool)
     if sentence.kind == "general":
@@ -882,7 +927,7 @@ def _report(summary: ReportSummary, payload: Mapping[str, Any]) -> Iterator[_Fin
     yield from _count("sentences", summary.sentences, 3, 10)
     if summary.gameweek != payload["gameweek"]:
         detail = (
-            f"ReportSummary.gameweek is {summary.gameweek}, "
+            f"ReportSummary.gameweek is {Decimal(summary.gameweek)}, "
             f"payload gameweek is {payload['gameweek']}"
         )
         yield "R7", 0, detail
