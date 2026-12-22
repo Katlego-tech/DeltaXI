@@ -372,13 +372,19 @@ class FplClient:
         return await self._send(path, parse)
 
     async def iter_standings(self, league_id: int) -> AsyncIterator[StandingsPage]:
-        """Every page of a league, in order."""
+        """Every page of a league, in order. One that adds nobody and announces more is refused."""
+        seen: set[int] = set()
         number, has_next = 0, True
         while has_next:
             number += 1
             page = await self.get_standings_page(league_id, number)
-            yield page
+            entries = {result.entry for result in page.standings.results}
             has_next = page.standings.has_next
+            if has_next and entries <= seen:
+                path = f"leagues-classic/{league_id}/standings/?page_standings={number}"
+                raise FplBadResponse(BASE_URL + path, "FPL sent a page without new entries")
+            seen |= entries
+            yield page
 
     async def _read_cached_bootstrap(self) -> FetchedBootstrap | None:
         cached = await self._cache.get(BOOTSTRAP_KEY)
