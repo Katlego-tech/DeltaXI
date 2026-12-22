@@ -1,16 +1,5 @@
-import { useQuery, type QueryFunctionContext } from "@tanstack/react-query";
-import { useLastError } from "@/components/shell/use-last-error";
+import { useApi } from "@/components/shell/use-api";
 import { getDifferentials, getLeagues, getOverview } from "@/lib/api";
-
-function useApi<T>(queryKey: (string | null)[], get: (signal: AbortSignal) => Promise<T>) {
-  const query = useQuery({ queryKey, queryFn: ({ signal }: QueryFunctionContext) => get(signal) });
-  return {
-    data: query.data,
-    error: useLastError(query),
-    isFetching: query.isFetching,
-    refetch: () => void query.refetch(),
-  };
-}
 
 export const useLeagues = () => useApi(["leagues"], getLeagues);
 

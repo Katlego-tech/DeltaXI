@@ -1,11 +1,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { CELL, Cell, ColumnHeader, ROW_NAME } from "@/components/shared/cell";
+import { CELL, Cell, ColumnHeader, ROW_NAME, TEXT_LINK } from "@/components/shared/cell";
 import { Skeleton } from "@/components/shared/skeleton";
 import type { LeagueItem, LeagueRun, LeaguesResponse } from "@/lib/api";
 import { integer } from "@/lib/format";
+import { leagueHref } from "@/lib/href";
 import { cn } from "@/lib/utils";
-import { leagueHref } from "./league-href";
 
 const ROW =
   "grid grid-cols-12 gap-y-2 border-t border-rule py-3 desk:table-row desk:border-0 desk:*:h-[60px]";
@@ -60,7 +60,7 @@ function Leagues({ leagues, gameweek, stale }: LeaguesResponse) {
         {league.analysed ? (
           <Link
             href={leagueHref(String(league.league_id), { gw })}
-            className={cn(ROW_NAME, "underline decoration-input underline-offset-[3px] hover:decoration-current max-desk:block max-desk:py-1.5")}
+            className={cn(ROW_NAME, TEXT_LINK, "max-desk:block max-desk:py-1.5")}
           >
             {league.name}
           </Link>

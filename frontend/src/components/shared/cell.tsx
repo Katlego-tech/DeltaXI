@@ -10,6 +10,12 @@ export const CELL = "narrow block p-0 text-left align-middle font-normal desk:ta
 /** The name a row is about: wider than the figures beside it. */
 export const ROW_NAME = "text-reading leading-[21px] font-[650] [font-stretch:96%]";
 
+/** A link inside running text. */
+export const TEXT_LINK = "underline decoration-input underline-offset-[3px] hover:decoration-current";
+
+/** A name that opens its own screen. On a phone it is easier to hit than its letters are high. */
+export const ROW_LINK = `${ROW_NAME} underline-offset-[3px] hover:underline max-desk:relative max-desk:after:absolute max-desk:after:-inset-x-1 max-desk:after:-inset-y-2.5`;
+
 interface CellProps {
   /** The column's name on a phone. */
   label: string;

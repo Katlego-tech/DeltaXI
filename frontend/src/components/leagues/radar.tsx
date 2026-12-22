@@ -1,13 +1,20 @@
 import { ColumnHeader } from "@/components/shared/cell";
 import { exposureSpan } from "@/components/shared/exposure-bar";
 import type { LeagueOverviewResponse } from "@/lib/api";
+import type { Origin } from "@/lib/href";
 import { RadarGroup } from "./radar-group";
 import { RadarRowSkeleton } from "./radar-row";
 
 const WIDTHS = [190, 84, 84, 92];
 
+interface RadarProps {
+  overview?: LeagueOverviewResponse;
+  /** This screen, for the way back from a player. */
+  from: Origin;
+}
+
 /** Every player of the league in three groups. The API's order is kept inside each. */
-export function Radar({ overview }: { overview?: LeagueOverviewResponse }) {
+export function Radar({ overview, from }: RadarProps) {
   return (
     <div className="min-w-0">
       <Axis className="pb-1 desk:hidden" />
@@ -31,7 +38,7 @@ export function Radar({ overview }: { overview?: LeagueOverviewResponse }) {
           </tr>
         </thead>
         {overview ? (
-          <Groups {...overview} />
+          <Groups overview={overview} from={from} />
         ) : (
           <tbody role="rowgroup" className="block desk:table-row-group">
             {Array.from({ length: 8 }, (_, i) => (
@@ -44,7 +51,7 @@ export function Radar({ overview }: { overview?: LeagueOverviewResponse }) {
   );
 }
 
-function Groups({ assets, partial }: LeagueOverviewResponse) {
+function Groups({ overview: { assets, partial }, from }: Required<RadarProps>) {
   const span = exposureSpan(assets.map(({ net_exposure_pp }) => net_exposure_pp));
   const alone = ({ owners_count }: { owners_count: number }) => owners_count === 1;
   const mine = assets.filter(({ in_my_squad }) => in_my_squad);
@@ -56,6 +63,7 @@ function Groups({ assets, partial }: LeagueOverviewResponse) {
         empty="Rivals own nobody you lack."
         assets={assets.filter(({ in_my_squad }) => !in_my_squad)}
         span={span}
+        from={from}
       />
       <RadarGroup
         name="Only you own"
@@ -63,6 +71,7 @@ function Groups({ assets, partial }: LeagueOverviewResponse) {
         empty="No player is only yours."
         assets={mine.filter(alone)}
         span={span}
+        from={from}
       />
       <RadarGroup
         name="You and rivals own"
@@ -70,6 +79,7 @@ function Groups({ assets, partial }: LeagueOverviewResponse) {
         empty="You share no player with a rival."
         assets={mine.filter((asset) => !alone(asset))}
         span={span}
+        from={from}
       />
     </>
   );

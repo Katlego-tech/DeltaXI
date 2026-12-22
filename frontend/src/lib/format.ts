@@ -64,7 +64,16 @@ export const timestamp = (iso: string) => {
 };
 
 /** Tue 1 Dec, 18:30 UTC, in the reader's own zone */
-export const dayTime = (iso: string) => `${timeParts(iso).weekday} ${timestamp(iso)}`;
+export const dayTime = (iso: string) => `${dayTimeOnly(iso)} ${zoneOf(iso)}`;
+
+/** Tue 1 Dec, 18:30, where `zoneOf` stands nearby for a whole group of times */
+export const dayTimeOnly = (iso: string) => {
+  const { weekday, day, month, hour, minute } = timeParts(iso);
+  return `${weekday} ${day} ${month}, ${hour}:${minute}`;
+};
+
+/** The name of the reader's own zone at that moment: UTC, GMT+2, BST */
+export const zoneOf = (iso: string) => timeParts(iso).timeZoneName;
 
 /** 3720 → 1 h 2 min */
 export const age = (seconds: number) => {

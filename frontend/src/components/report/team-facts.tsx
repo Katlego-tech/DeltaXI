@@ -2,14 +2,8 @@ import type { ReactNode } from "react";
 import { Skeleton } from "@/components/shared/skeleton";
 import type { ChipName, SquadFacts } from "@/lib/api";
 import { integer, money } from "@/lib/format";
+import { CHIPS } from "@/lib/words";
 import { Section } from "@/components/shared/section";
-
-const CHIPS: Record<ChipName, string> = {
-  wildcard: "Wildcard",
-  freehit: "Free hit",
-  bboost: "Bench boost",
-  "3xc": "Triple captain",
-};
 
 /** Bank, value, rank and chips; bars in their places until the facts are there. */
 export function TeamFacts({ facts }: { facts?: SquadFacts }) {
