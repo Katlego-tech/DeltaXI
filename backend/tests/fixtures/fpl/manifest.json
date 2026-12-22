@@ -1,0 +1,704 @@
+{
+  "source": "https://fantasy.premierleague.com/api/",
+  "note": "Recorded responses. Names of people, teams and leagues are pseudonyms made from ids; manager kits and badge images are set to null.",
+  "entry": 1,
+  "league": 1338122,
+  "league_entries": 80,
+  "current_gameweek": 16,
+  "finished_gameweek": 15,
+  "request_count": 89,
+  "picks_latency_ms": {
+    "count": 81,
+    "median": 234,
+    "min": 45,
+    "max": 681
+  },
+  "files_with_automatic_subs": [
+    "picks_79464_gw15.json",
+    "picks_748_gw15.json",
+    "picks_1230_gw15.json",
+    "picks_6859_gw15.json",
+    "picks_2625_gw15.json",
+    "picks_913_gw15.json",
+    "picks_15182_gw15.json",
+    "picks_6098_gw15.json",
+    "picks_12822_gw15.json",
+    "picks_20422_gw15.json",
+    "picks_2999997_gw15.json",
+    "picks_413835_gw15.json",
+    "picks_928_gw15.json",
+    "picks_837651_gw15.json",
+    "picks_130_gw15.json",
+    "picks_176718_gw15.json",
+    "picks_875_gw15.json",
+    "picks_290_gw15.json",
+    "picks_6738_gw15.json",
+    "picks_26945_gw15.json",
+    "picks_263230_gw15.json",
+    "picks_23979_gw15.json",
+    "picks_84_gw15.json",
+    "picks_174_gw15.json",
+    "picks_25609_gw15.json",
+    "picks_3096757_gw15.json",
+    "picks_24853_gw15.json",
+    "picks_114884_gw15.json",
+    "picks_70_gw15.json",
+    "picks_5821_gw15.json",
+    "picks_35_gw15.json",
+    "picks_528_gw15.json",
+    "picks_47420_gw15.json",
+    "picks_213_gw15.json",
+    "picks_177_gw15.json",
+    "picks_226_gw15.json",
+    "picks_4959759_gw15.json",
+    "picks_500_gw15.json",
+    "picks_263337_gw15.json",
+    "picks_1744_gw15.json",
+    "picks_1124339_gw15.json",
+    "picks_564_gw15.json",
+    "picks_2909_gw15.json",
+    "picks_4592_gw15.json",
+    "picks_48833_gw15.json",
+    "picks_18601_gw15.json",
+    "picks_1827_gw15.json",
+    "picks_198901_gw15.json",
+    "picks_397_gw15.json",
+    "picks_21_gw15.json",
+    "picks_5277_gw15.json",
+    "picks_77750_gw15.json",
+    "picks_648_gw15.json",
+    "picks_129_gw15.json",
+    "picks_1629471_gw15.json",
+    "picks_8203_gw15.json",
+    "picks_265475_gw15.json",
+    "picks_134718_gw15.json",
+    "picks_2090_gw15.json",
+    "picks_175808_gw15.json",
+    "picks_5210_gw15.json"
+  ],
+  "files": [
+    {
+      "file": "bootstrap-static.json",
+      "path": "bootstrap-static/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:54.695+00:00",
+      "latency_ms": 578
+    },
+    {
+      "file": "fixtures.json",
+      "path": "fixtures/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:55.483+00:00",
+      "latency_ms": 64
+    },
+    {
+      "file": "entry_0_404.json",
+      "path": "entry/0/",
+      "status": 404,
+      "fetched_at": "2026-12-22T09:43:55.708+00:00",
+      "latency_ms": 258
+    },
+    {
+      "file": "entry_1.json",
+      "path": "entry/1/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:56.173+00:00",
+      "latency_ms": 234
+    },
+    {
+      "file": "entry_1_history.json",
+      "path": "entry/1/history/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:56.626+00:00",
+      "latency_ms": 60
+    },
+    {
+      "file": "entry_1_transfers.json",
+      "path": "entry/1/transfers/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:56.911+00:00",
+      "latency_ms": 106
+    },
+    {
+      "file": "standings_1338122_p1.json",
+      "path": "leagues-classic/1338122/standings/?page_standings=1",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:57.175+00:00",
+      "latency_ms": 221
+    },
+    {
+      "file": "standings_1338122_p2.json",
+      "path": "leagues-classic/1338122/standings/?page_standings=2",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:57.555+00:00",
+      "latency_ms": 263
+    },
+    {
+      "file": "picks_1_gw16.json",
+      "path": "entry/1/event/16/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:58.058+00:00",
+      "latency_ms": 47
+    },
+    {
+      "file": "picks_1_gw15.json",
+      "path": "entry/1/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:58.298+00:00",
+      "latency_ms": 47
+    },
+    {
+      "file": "picks_79464_gw15.json",
+      "path": "entry/79464/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:58.573+00:00",
+      "latency_ms": 64
+    },
+    {
+      "file": "picks_748_gw15.json",
+      "path": "entry/748/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:58.869+00:00",
+      "latency_ms": 46
+    },
+    {
+      "file": "picks_1230_gw15.json",
+      "path": "entry/1230/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:59.071+00:00",
+      "latency_ms": 320
+    },
+    {
+      "file": "picks_6859_gw15.json",
+      "path": "entry/6859/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:59.587+00:00",
+      "latency_ms": 105
+    },
+    {
+      "file": "picks_2625_gw15.json",
+      "path": "entry/2625/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:43:59.911+00:00",
+      "latency_ms": 55
+    },
+    {
+      "file": "picks_913_gw15.json",
+      "path": "entry/913/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:00.203+00:00",
+      "latency_ms": 203
+    },
+    {
+      "file": "picks_15182_gw15.json",
+      "path": "entry/15182/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:00.578+00:00",
+      "latency_ms": 218
+    },
+    {
+      "file": "picks_6098_gw15.json",
+      "path": "entry/6098/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:00.986+00:00",
+      "latency_ms": 211
+    },
+    {
+      "file": "picks_12822_gw15.json",
+      "path": "entry/12822/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:01.380+00:00",
+      "latency_ms": 215
+    },
+    {
+      "file": "picks_20422_gw15.json",
+      "path": "entry/20422/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:01.760+00:00",
+      "latency_ms": 205
+    },
+    {
+      "file": "picks_2999997_gw15.json",
+      "path": "entry/2999997/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:02.193+00:00",
+      "latency_ms": 213
+    },
+    {
+      "file": "picks_413835_gw15.json",
+      "path": "entry/413835/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:02.580+00:00",
+      "latency_ms": 255
+    },
+    {
+      "file": "picks_928_gw15.json",
+      "path": "entry/928/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:02.998+00:00",
+      "latency_ms": 48
+    },
+    {
+      "file": "picks_837651_gw15.json",
+      "path": "entry/837651/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:03.209+00:00",
+      "latency_ms": 229
+    },
+    {
+      "file": "picks_96681_gw15.json",
+      "path": "entry/96681/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:03.640+00:00",
+      "latency_ms": 206
+    },
+    {
+      "file": "picks_130_gw15.json",
+      "path": "entry/130/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:04.004+00:00",
+      "latency_ms": 232
+    },
+    {
+      "file": "picks_480091_gw15.json",
+      "path": "entry/480091/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:04.408+00:00",
+      "latency_ms": 218
+    },
+    {
+      "file": "picks_176718_gw15.json",
+      "path": "entry/176718/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:04.869+00:00",
+      "latency_ms": 227
+    },
+    {
+      "file": "picks_875_gw15.json",
+      "path": "entry/875/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:05.340+00:00",
+      "latency_ms": 224
+    },
+    {
+      "file": "picks_290_gw15.json",
+      "path": "entry/290/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:05.783+00:00",
+      "latency_ms": 243
+    },
+    {
+      "file": "picks_6738_gw15.json",
+      "path": "entry/6738/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:06.254+00:00",
+      "latency_ms": 202
+    },
+    {
+      "file": "picks_26945_gw15.json",
+      "path": "entry/26945/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:06.611+00:00",
+      "latency_ms": 214
+    },
+    {
+      "file": "picks_263230_gw15.json",
+      "path": "entry/263230/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:07.071+00:00",
+      "latency_ms": 205
+    },
+    {
+      "file": "picks_8920_gw15.json",
+      "path": "entry/8920/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:07.500+00:00",
+      "latency_ms": 206
+    },
+    {
+      "file": "picks_23979_gw15.json",
+      "path": "entry/23979/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:07.931+00:00",
+      "latency_ms": 205
+    },
+    {
+      "file": "picks_84_gw15.json",
+      "path": "entry/84/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:08.346+00:00",
+      "latency_ms": 210
+    },
+    {
+      "file": "picks_174_gw15.json",
+      "path": "entry/174/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:08.741+00:00",
+      "latency_ms": 45
+    },
+    {
+      "file": "picks_306536_gw15.json",
+      "path": "entry/306536/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:09.032+00:00",
+      "latency_ms": 203
+    },
+    {
+      "file": "picks_25609_gw15.json",
+      "path": "entry/25609/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:09.447+00:00",
+      "latency_ms": 220
+    },
+    {
+      "file": "picks_27864_gw15.json",
+      "path": "entry/27864/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:09.890+00:00",
+      "latency_ms": 197
+    },
+    {
+      "file": "picks_3096757_gw15.json",
+      "path": "entry/3096757/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:10.278+00:00",
+      "latency_ms": 208
+    },
+    {
+      "file": "picks_24853_gw15.json",
+      "path": "entry/24853/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:10.717+00:00",
+      "latency_ms": 219
+    },
+    {
+      "file": "picks_114884_gw15.json",
+      "path": "entry/114884/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:11.118+00:00",
+      "latency_ms": 268
+    },
+    {
+      "file": "picks_70_gw15.json",
+      "path": "entry/70/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:11.560+00:00",
+      "latency_ms": 68
+    },
+    {
+      "file": "picks_5821_gw15.json",
+      "path": "entry/5821/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:11.827+00:00",
+      "latency_ms": 428
+    },
+    {
+      "file": "picks_35_gw15.json",
+      "path": "entry/35/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:12.503+00:00",
+      "latency_ms": 356
+    },
+    {
+      "file": "picks_528_gw15.json",
+      "path": "entry/528/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:13.058+00:00",
+      "latency_ms": 455
+    },
+    {
+      "file": "picks_47420_gw15.json",
+      "path": "entry/47420/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:13.671+00:00",
+      "latency_ms": 419
+    },
+    {
+      "file": "picks_213_gw15.json",
+      "path": "entry/213/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:14.311+00:00",
+      "latency_ms": 339
+    },
+    {
+      "file": "picks_406136_gw15.json",
+      "path": "entry/406136/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:14.897+00:00",
+      "latency_ms": 252
+    },
+    {
+      "file": "picks_24152_gw15.json",
+      "path": "entry/24152/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:15.356+00:00",
+      "latency_ms": 291
+    },
+    {
+      "file": "picks_31155_gw15.json",
+      "path": "entry/31155/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:15.811+00:00",
+      "latency_ms": 573
+    },
+    {
+      "file": "picks_177_gw15.json",
+      "path": "entry/177/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:16.548+00:00",
+      "latency_ms": 681
+    },
+    {
+      "file": "picks_226_gw15.json",
+      "path": "entry/226/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:17.416+00:00",
+      "latency_ms": 471
+    },
+    {
+      "file": "picks_4959759_gw15.json",
+      "path": "entry/4959759/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:18.077+00:00",
+      "latency_ms": 374
+    },
+    {
+      "file": "picks_17690_gw15.json",
+      "path": "entry/17690/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:18.614+00:00",
+      "latency_ms": 262
+    },
+    {
+      "file": "picks_19023_gw15.json",
+      "path": "entry/19023/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:19.059+00:00",
+      "latency_ms": 357
+    },
+    {
+      "file": "picks_500_gw15.json",
+      "path": "entry/500/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:19.568+00:00",
+      "latency_ms": 263
+    },
+    {
+      "file": "picks_263337_gw15.json",
+      "path": "entry/263337/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:20.015+00:00",
+      "latency_ms": 222
+    },
+    {
+      "file": "picks_26099_gw15.json",
+      "path": "entry/26099/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:20.402+00:00",
+      "latency_ms": 245
+    },
+    {
+      "file": "picks_124_gw15.json",
+      "path": "entry/124/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:20.859+00:00",
+      "latency_ms": 154
+    },
+    {
+      "file": "picks_1744_gw15.json",
+      "path": "entry/1744/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:21.207+00:00",
+      "latency_ms": 325
+    },
+    {
+      "file": "picks_1124339_gw15.json",
+      "path": "entry/1124339/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:21.690+00:00",
+      "latency_ms": 276
+    },
+    {
+      "file": "picks_564_gw15.json",
+      "path": "entry/564/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:22.173+00:00",
+      "latency_ms": 234
+    },
+    {
+      "file": "picks_2909_gw15.json",
+      "path": "entry/2909/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:22.625+00:00",
+      "latency_ms": 267
+    },
+    {
+      "file": "picks_4592_gw15.json",
+      "path": "entry/4592/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:23.131+00:00",
+      "latency_ms": 306
+    },
+    {
+      "file": "picks_14488_gw15.json",
+      "path": "entry/14488/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:23.660+00:00",
+      "latency_ms": 375
+    },
+    {
+      "file": "picks_32767_gw15.json",
+      "path": "entry/32767/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:24.223+00:00",
+      "latency_ms": 353
+    },
+    {
+      "file": "picks_48833_gw15.json",
+      "path": "entry/48833/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:24.816+00:00",
+      "latency_ms": 401
+    },
+    {
+      "file": "picks_18601_gw15.json",
+      "path": "entry/18601/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:25.440+00:00",
+      "latency_ms": 561
+    },
+    {
+      "file": "picks_1827_gw15.json",
+      "path": "entry/1827/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:26.201+00:00",
+      "latency_ms": 436
+    },
+    {
+      "file": "picks_198901_gw15.json",
+      "path": "entry/198901/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:26.792+00:00",
+      "latency_ms": 441
+    },
+    {
+      "file": "picks_397_gw15.json",
+      "path": "entry/397/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:27.480+00:00",
+      "latency_ms": 233
+    },
+    {
+      "file": "picks_381580_gw15.json",
+      "path": "entry/381580/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:27.937+00:00",
+      "latency_ms": 232
+    },
+    {
+      "file": "picks_4693_gw15.json",
+      "path": "entry/4693/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:28.328+00:00",
+      "latency_ms": 249
+    },
+    {
+      "file": "picks_21_gw15.json",
+      "path": "entry/21/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:28.759+00:00",
+      "latency_ms": 286
+    },
+    {
+      "file": "picks_5277_gw15.json",
+      "path": "entry/5277/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:29.244+00:00",
+      "latency_ms": 204
+    },
+    {
+      "file": "picks_77750_gw15.json",
+      "path": "entry/77750/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:29.608+00:00",
+      "latency_ms": 69
+    },
+    {
+      "file": "picks_648_gw15.json",
+      "path": "entry/648/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:29.857+00:00",
+      "latency_ms": 160
+    },
+    {
+      "file": "picks_46193_gw15.json",
+      "path": "entry/46193/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:30.222+00:00",
+      "latency_ms": 344
+    },
+    {
+      "file": "picks_129_gw15.json",
+      "path": "entry/129/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:30.802+00:00",
+      "latency_ms": 437
+    },
+    {
+      "file": "picks_1629471_gw15.json",
+      "path": "entry/1629471/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:31.433+00:00",
+      "latency_ms": 377
+    },
+    {
+      "file": "picks_8203_gw15.json",
+      "path": "entry/8203/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:31.983+00:00",
+      "latency_ms": 515
+    },
+    {
+      "file": "picks_265475_gw15.json",
+      "path": "entry/265475/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:32.734+00:00",
+      "latency_ms": 596
+    },
+    {
+      "file": "picks_134718_gw15.json",
+      "path": "entry/134718/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:33.512+00:00",
+      "latency_ms": 378
+    },
+    {
+      "file": "picks_218_gw15.json",
+      "path": "entry/218/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:34.127+00:00",
+      "latency_ms": 210
+    },
+    {
+      "file": "picks_2090_gw15.json",
+      "path": "entry/2090/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:34.557+00:00",
+      "latency_ms": 339
+    },
+    {
+      "file": "picks_175808_gw15.json",
+      "path": "entry/175808/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:35.114+00:00",
+      "latency_ms": 449
+    },
+    {
+      "file": "picks_5210_gw15.json",
+      "path": "entry/5210/event/15/picks/",
+      "status": 200,
+      "fetched_at": "2026-12-22T09:44:35.796+00:00",
+      "latency_ms": 399
+    }
+  ]
+}
