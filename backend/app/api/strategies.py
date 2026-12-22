@@ -25,6 +25,7 @@ from app.freshness import (
     status_of,
 )
 from app.models import MiniLeague, Report
+from app.narrative.report_summary import stored_facts
 from app.narrative.strategy_explainer import explanation_block
 from app.report.facts import SquadFacts
 from app.schemas import (
@@ -71,6 +72,7 @@ class StrategyListItem(BaseModel):
 class StrategyListResponse(Envelope):
     generated_at: UtcDateTime
     squad_as_of_gameweek: int
+    squad_from_gameweek: int
     leagues: LeaguesSummary
     strategies: list[StrategyListItem]
 
@@ -78,6 +80,7 @@ class StrategyListResponse(Envelope):
 class StrategyDetailResponse(Envelope):
     generated_at: UtcDateTime
     squad_as_of_gameweek: int
+    squad_from_gameweek: int
     strategy_id: str
     title: str
     league: LeagueRef | None
@@ -187,9 +190,9 @@ async def _read_board(
 ) -> _Board:
     results = await read_results(session, squad.manager_id, squad.next_gameweek, leagues)
     report = await read_report(session, squad.manager_id, squad.next_gameweek)
-    if not results or report is None:
+    facts = stored_facts(report) if report else None
+    if not results or report is None or facts is None:
         raise squad.not_built(f"strategy results for gameweek {squad.next_gameweek}")
-    facts = SquadFacts.model_validate(report.facts)
     entry = await read_entry_history(session, squad.manager_id, squad.gameweek)
     freshness = _Freshness(
         session=session,
@@ -253,6 +256,7 @@ async def list_strategies(request: Request, upstream_down: UpstreamDownDep) -> S
             partial=partial,
             stale=stale,
             squad_as_of_gameweek=squad.gameweek,
+            squad_from_gameweek=board.squad_facts.squad_from_gameweek,
             leagues=await read_leagues_summary(session, squad.gameweek, size_cap),
             strategies=items,
         )
@@ -349,6 +353,7 @@ async def get_strategy_detail(
                 "partial": partial,
                 "stale": stale,
                 "squad_as_of_gameweek": squad.gameweek,
+                "squad_from_gameweek": board.squad_facts.squad_from_gameweek,
                 "strategy_id": strategy_id,
                 "title": strategy.title,
                 "league": league,

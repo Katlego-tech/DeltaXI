@@ -28,7 +28,7 @@ from app.models import (
     StrategyResult,
     Team,
 )
-from app.report.facts import build_squad_facts
+from app.report.facts import SquadFacts, build_squad_facts
 from app.snapshots import read_picks
 from app.strategies import (
     REGISTRY,
@@ -58,11 +58,12 @@ async def build_context(
     )
     chip_plays = await session.exec(select(ChipPlay).where(ChipPlay.manager_id == manager_id))
     players = await _read_players(session, gameweek)
-    leagues = await _read_leagues(session, manager_id, squad.squad_as_of_gameweek)
+    leagues = await _read_leagues(session, squad)
     _log_left_out(leagues, players, gameweek)
     return StrategyContext(
         gameweek=gameweek,
         squad_as_of_gameweek=squad.squad_as_of_gameweek,
+        squad_from_gameweek=squad.squad_from_gameweek,
         squad=squad,
         players=players,
         teams=list(await session.exec(select(Team))),
@@ -97,14 +98,13 @@ async def _read_players(session: AsyncSession, gameweek: int) -> list[PlayerView
     ]
 
 
-async def _read_leagues(
-    session: AsyncSession, manager_id: int, gameweek: int
-) -> list[LeagueContext]:
-    """The eligible leagues ingested for `gameweek`, without those that have no usable picks."""
+async def _read_leagues(session: AsyncSession, squad: SquadFacts) -> list[LeagueContext]:
+    """The eligible leagues ingested for the last gameweek, without those with no usable picks."""
+    gameweek = squad.squad_as_of_gameweek
     contexts = []
     for league in await read_eligible_leagues(session, gameweek):
         try:
-            contexts.append(await _league_context(session, league, manager_id, gameweek))
+            contexts.append(await _league_context(session, league, squad))
         except (NoPicksError, MissingPicksError, ValueError) as error:
             logger.warning("no metrics for league %s gameweek %s: %s", league.id, gameweek, error)
     return contexts
@@ -144,9 +144,12 @@ def _log_left_out(
 
 
 async def _league_context(
-    session: AsyncSession, league: MiniLeague, manager_id: int, gameweek: int
+    session: AsyncSession, league: MiniLeague, squad: SquadFacts
 ) -> LeagueContext:
-    """Raises what `league_metrics` raises."""
+    """The rivals' squads of the last gameweek against the one I hold now, which after a Free Hit
+    is an earlier one. Raises what `league_metrics` raises.
+    """
+    manager_id, gameweek = squad.manager_id, squad.squad_as_of_gameweek
     stored = await session.exec(
         select(LeagueEntry).where(
             LeagueEntry.league_id == league.id, LeagueEntry.gameweek == gameweek
@@ -154,7 +157,11 @@ async def _league_context(
     )
     entries = list(stored)
     entry_ids = [entry.manager_id for entry in entries]
-    picks = await read_picks(session, gameweek, entry_ids)
+    mine = {manager_id} & set(entry_ids)
+    picks = [
+        *await read_picks(session, gameweek, set(entry_ids) - mine),
+        *await read_picks(session, squad.squad_from_gameweek, mine),
+    ]
     metrics = league_metrics(
         league.id, gameweek, picks, manager_id, entry_ids, computed_at=datetime.now(UTC)
     )

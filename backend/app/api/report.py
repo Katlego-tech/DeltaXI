@@ -24,7 +24,7 @@ from app.gameweeks import current_gameweek, next_deadline
 from app.ingest import UNKNOWN_ENTRY_ERROR
 from app.models import Manager, RunKind
 from app.narrative.client import Narrator
-from app.narrative.report_summary import narrative_block
+from app.narrative.report_summary import narrative_block, stored_facts
 from app.report.facts import (
     LAST_GAMEWEEK,
     IncompleteData,
@@ -52,6 +52,7 @@ RETRY_AFTER_SECONDS = 10
 class ReportResponse(Envelope):
     generated_at: UtcDateTime
     squad_as_of_gameweek: int
+    squad_from_gameweek: int
     facts_hash: str
     facts: SquadFacts
     counts: ReportCounts
@@ -71,13 +72,13 @@ async def get_report(
         squad = await read_last_squad(session, now, past_the_season=gw is not None)
         gameweek = gw or squad.next_gameweek
         row = await read_report(session, squad.manager_id, gameweek)
-        if row is None:
+        facts = stored_facts(row) if row else None
+        if row is None or facts is None:
             if gameweek != squad.next_gameweek:
                 message = f"no report is stored for gameweek {gameweek}"
                 raise ApiError("no_report", 404, message, {"gameweek": gameweek})
             raise squad.not_built(f"report for gameweek {gameweek}")
 
-        facts = SquadFacts.model_validate(row.facts)
         stale = compute_stale(
             [
                 squad.reference,
@@ -101,6 +102,7 @@ async def get_report(
             partial=None,  # facts are whole, or there is no row
             stale=stale,
             squad_as_of_gameweek=row.squad_as_of_gameweek,
+            squad_from_gameweek=facts.squad_from_gameweek,
             facts_hash=row.facts_hash,
             facts=facts,
             counts=report_counts(facts),

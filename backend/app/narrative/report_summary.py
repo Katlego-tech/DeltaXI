@@ -22,6 +22,7 @@ def report_payload(facts: SquadFacts) -> dict[str, Any]:
             "manager_id": True,
             "gameweek": True,
             "squad_as_of_gameweek": True,
+            "squad_from_gameweek": True,
             "source": True,
             "holdings": True,
             "players": {
@@ -39,6 +40,7 @@ def report_payload(facts: SquadFacts) -> dict[str, Any]:
     return {
         "gameweek": facts.gameweek,
         "squad_as_of_gameweek": facts.squad_as_of_gameweek,
+        "squad_from_gameweek": facts.squad_from_gameweek,
         "squad": squad,
         "counts": report_counts(facts).model_dump(mode="json"),
     }

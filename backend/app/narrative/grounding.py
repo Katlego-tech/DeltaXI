@@ -712,7 +712,7 @@ _CLAIMS: tuple[tuple[re.Pattern[str], Callable[[_Pool, re.Pattern[str]], bool]],
 )
 
 # A chip's name holds words the table above would misread, so it is matched first and masked. It is
-# backed by the chip's FPL code alone.
+# backed by the chip's FPL code alone or, for Free Hit, by the squad it gave back.
 _CHIPS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(rf"\b{name}\b", re.IGNORECASE), code)
     for name, code in (
@@ -722,6 +722,13 @@ _CHIPS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"wildcard", "wildcard"),
     )
 )
+
+
+def _gives_back(pool: _Pool) -> bool:
+    """The squad is from an earlier gameweek than the last one, which only a Free Hit causes."""
+    values = {leaf.key: leaf.value for leaf in pool.leaves}
+    as_of, squad_from = (values.get(f"squad_{name}_gameweek") for name in ("as_of", "from"))
+    return as_of is not None and squad_from is not None and as_of != squad_from
 
 
 def _without_chips(text: str) -> str:
@@ -904,7 +911,8 @@ def _claims(text: str, pool: _Pool) -> Iterator[_Finding]:
     """R9."""
     for chip, code in _CHIPS:
         for match in chip.finditer(text):
-            if all(leaf.value != code for leaf in pool.leaves):
+            cited = any(leaf.value == code for leaf in pool.leaves)
+            if not cited and not (code == "freehit" and _gives_back(pool)):
                 quoted = _quote("claim word", match[0].casefold())
                 yield "R9", match.start(), f"{quoted} is not supported by any cited fact"
             text = _mask(text, *match.span())

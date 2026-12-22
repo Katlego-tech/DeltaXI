@@ -70,6 +70,7 @@ class FixtureSwings:
             strategy_id=self.id,
             gameweek=ctx.gameweek,
             squad_as_of_gameweek=ctx.squad_as_of_gameweek,
+            squad_from_gameweek=ctx.squad_from_gameweek,
             threshold=threshold_text(threshold),
             teams_evaluated=len(evaluated),
             next_window_gameweeks=NEXT_WINDOW,

@@ -69,6 +69,7 @@ class Differentials:
             strategy_id=self.id,
             gameweek=ctx.gameweek,
             squad_as_of_gameweek=ctx.squad_as_of_gameweek,
+            squad_from_gameweek=ctx.squad_from_gameweek,
             threshold=threshold_text(threshold),
             tough_run_threshold=threshold_text(tough_run),
             count=len(players),

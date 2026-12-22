@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import datetime
 from uuid import UUID
 
-from sqlmodel import col, select, update
+from sqlmodel import col, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.db import upsert
@@ -17,9 +17,10 @@ from app.fpl_client import (
     Pick,
     TransferRecord,
 )
+from app.gameweeks import read_squad_from_gameweek, squad_from_gameweek
 from app.ingest import UNKNOWN_ENTRY_ERROR, GameweekNotLive
 from app.ingest.leagues import discover_leagues
-from app.ingest.lineup import deadline_lineup
+from app.ingest.lineup import SLOTS, deadline_lineup
 from app.ingest.reference import current_event
 from app.ingest.runs import RunFailed, create_run, execute_run, known_values, utc_now
 from app.ingest.squads import gameweek_row, read_positions, store_picks
@@ -49,6 +50,8 @@ async def refresh_entry(
 ) -> IngestionRun:
     """Store the squad `entry_id` had at the last deadline, or nothing at all.
 
+    After a Free Hit the squad that FPL has given back is stored as well.
+
     The leagues the entry is in now are added to `discovered`; they are stored if the run completes.
     The id of the run is added to `created`.
 
@@ -75,6 +78,8 @@ async def refresh_entry(
         except FplNotFound as error:
             raise RunFailed(f"{UNKNOWN_ENTRY_ERROR} {entry_id}") from error
         history = await client.get_entry_history(entry_id)
+        with known_values():
+            chips = _chip_rows(entry_id, history)
         picks: EntryPicksResponse | None = None
         lineup: list[Pick] = []
         transfers: list[TransferRecord] = []
@@ -86,15 +91,20 @@ async def refresh_entry(
                 raise RunFailed(reason) from error
             transfers = await client.get_entry_transfers(entry_id)
             lineup = deadline_lineup(picks, await read_positions(session, picks))
+        earlier = squad_from_gameweek(chips, entry.started_event, gameweek)
+        earlier_lineup: list[Pick] = []
+        if earlier not in (None, gameweek) and not await _has_picks(session, entry_id, earlier):
+            earlier_lineup = await _squad_before(session, client, entry_id, earlier, gameweek)
 
         await _store_manager(session, entry, now())
         with known_values():
             gameweeks = _gameweek_rows(entry_id, history, picks)
-            chips = _chip_rows(entry_id, history)
         await upsert(session, gameweeks)
         await upsert(session, chips)
         if lineup:
             await store_picks(session, entry_id, gameweek, lineup)
+        if earlier is not None and earlier_lineup:
+            await store_picks(session, entry_id, earlier, earlier_lineup)
         await upsert(session, [_transfer_row(transfer) for transfer in transfers])
         leagues = await discover_leagues(
             session, client, entry_id, entry, size_cap=size_cap, now=now()
@@ -108,7 +118,8 @@ async def refresh_entry(
 async def _has_squad(session: AsyncSession, entry_id: int, gameweek: int) -> bool:
     """Whether a complete entry run stored the picks and transfers of this gameweek.
 
-    Picks alone do not prove it: a league run stores a rival's picks without his transfers.
+    Picks alone do not prove it: a league run stores a rival's picks without his transfers. After
+    a Free Hit the squad before it has to be there as well.
     """
     complete_run = select(IngestionRun.id).where(
         IngestionRun.kind == RunKind.entry,
@@ -121,7 +132,33 @@ async def _has_squad(session: AsyncSession, entry_id: int, gameweek: int) -> boo
         GameweekPick.gameweek == gameweek,
         complete_run.exists(),
     )
-    return (await session.exec(pick.limit(1))).first() is not None
+    if (await session.exec(pick.limit(1))).first() is None:
+        return False
+    earlier = await read_squad_from_gameweek(session, entry_id, gameweek)
+    return earlier in (None, gameweek) or await _has_picks(session, entry_id, earlier)
+
+
+async def _has_picks(session: AsyncSession, entry_id: int, gameweek: int) -> bool:
+    """Whether the whole squad of this gameweek is stored."""
+    picks = select(func.count()).where(
+        GameweekPick.manager_id == entry_id, GameweekPick.gameweek == gameweek
+    )
+    return (await session.exec(picks)).one() == len(SLOTS)
+
+
+async def _squad_before(
+    session: AsyncSession, client: FplClient, entry_id: int, gameweek: int, free_hit: int
+) -> list[Pick]:
+    """The deadline lineup of `gameweek`, which FPL gave back after the Free Hit."""
+    try:
+        picks = await client.get_entry_picks(entry_id, gameweek)
+        return deadline_lineup(picks, await read_positions(session, picks))
+    except (FplNotFound, RunFailed) as error:
+        reason = "FPL has no picks for it" if isinstance(error, FplNotFound) else str(error)
+        raise RunFailed(
+            f"the squad before the Free Hit of gameweek {free_hit}, gameweek {gameweek}, "
+            f"could not be read: {reason}"
+        ) from error
 
 
 async def _store_manager(session: AsyncSession, entry: EntryResponse, now: datetime) -> None:
