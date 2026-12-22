@@ -1,4 +1,4 @@
-import type { ChipName, Position, StrategyId } from "./api";
+import type { ChipName, LeagueRef, Position, StrategyId } from "./api";
 
 export const CHIPS: Record<ChipName, string> = {
   wildcard: "Wildcard",
@@ -25,3 +25,7 @@ export const STRATEGIES: Record<StrategyId, string> = {
 };
 
 export const isStrategy = (id: string | null): id is StrategyId => id !== null && Object.hasOwn(STRATEGIES, id);
+
+/** A league's name, for a place that only has its ID; without the name the ID has to do. */
+export const leagueName = (leagues: Pick<LeagueRef, "league_id" | "name">[] | undefined, id: number) =>
+  leagues?.find(({ league_id }) => league_id === id)?.name ?? `League ${id}`;

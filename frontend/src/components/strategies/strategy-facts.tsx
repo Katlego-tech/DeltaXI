@@ -18,10 +18,16 @@ export interface FactsProps<Facts> {
   from: Origin;
   /** The gameweek that links into a league have to name, if any. */
   gw: string | null;
+  /** What a league goes by. */
+  nameOf: (leagueId: number) => string;
+}
+
+interface StrategyFactsProps extends Pick<FactsProps<unknown>, "nameOf"> {
+  strategy: StrategyDetailResponse;
 }
 
 /** The facts behind the verdict, in the strategy's own form. */
-export function StrategyFacts({ strategy }: { strategy: StrategyDetailResponse }) {
+export function StrategyFacts({ strategy, nameOf }: StrategyFactsProps) {
   const { strategy_id, facts, verdict, squad_facts, league, leagues, stale, squad_as_of_gameweek } = strategy;
   const shared = {
     squad: squad_facts,
@@ -29,6 +35,7 @@ export function StrategyFacts({ strategy }: { strategy: StrategyDetailResponse }
     from: { gw: null, strategy: strategy_id, league: league ? String(league.league_id) : undefined },
     // Last good data can be of an earlier gameweek than the one a league opens on by itself.
     gw: stale && String(squad_as_of_gameweek),
+    nameOf,
   };
   switch (facts.strategy_id) {
     case "template":

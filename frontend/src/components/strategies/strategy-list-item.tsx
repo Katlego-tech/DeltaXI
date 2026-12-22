@@ -2,6 +2,7 @@ import Link from "next/link";
 import { OutcomePill } from "@/components/shared/outcome-pill";
 import type { LeagueRef, PartialLeague, StrategyListItem as Item } from "@/lib/api";
 import { strategyHref } from "@/lib/href";
+import { leagueName } from "@/lib/words";
 
 /** Name and pill, the verdict, the arrow; on a phone the verdict goes below. */
 export const ITEM =
@@ -74,6 +75,5 @@ export function StrategyListItem({ item, leagues }: { item: Item; leagues: Leagu
 function coverage({ league_id, n_entries, expected_entries }: PartialLeague, own: number | null, leagues: LeagueRef[]) {
   const words = `${n_entries} of ${expected_entries} entries`;
   if (league_id === own) return words;
-  const name = leagues.find((league) => league.league_id === league_id)?.name ?? `League ${league_id}`;
-  return `${name}: ${words}`;
+  return `${leagueName(leagues, league_id)}: ${words}`;
 }
