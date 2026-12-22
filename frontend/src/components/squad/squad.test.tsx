@@ -1,7 +1,8 @@
 import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ChipName } from "@/lib/api";
 import { upstreamDown } from "@/test/leagues";
+import { LEAGUE_NOTE, playedFreeHit } from "@/test/free-hit";
 import { apiError } from "@/test/render";
 import {
   nothingShared,
@@ -26,6 +27,16 @@ describe("the head", () => {
     expect(screen.getByText("Invented league 900, squads at the GW12 deadline. 12 players are in both.")).toBeVisible();
     expect(screen.getByText("Picks stored 29 Nov, 19:51 UTC")).toBeVisible();
     expect(screen.getByRole("link", { name: "Invented league 900" })).toHaveAttribute("href", "/leagues/900");
+  });
+
+  it("says that my squad here is the one of my Free Hit", async () => {
+    const { unmount } = await showSquads(squadExample, null, playedFreeHit);
+    expect(await screen.findByText(LEAGUE_NOTE)).toBeVisible();
+    unmount();
+    // The chip is of GW12; another gameweek of the address has its own squad.
+    const { fetchMock } = await showSquads({ ...squadExample, gameweek: 11 }, "11", playedFreeHit);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/Free Hit squad/)).not.toBeInTheDocument();
   });
 
   it("counts one shared player, and none", async () => {

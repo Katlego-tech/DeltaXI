@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { VerdictOutcome } from "@/lib/api";
 import { upstreamDown } from "@/test/leagues";
+import { afterFreeHit, GIVEN_BACK } from "@/test/free-hit";
 import { apiError, reads } from "@/test/render";
 import { listExample, listWithLeagues, openStrategies, partial9002, showStrategies, withItem } from "@/test/strategies";
 
@@ -16,6 +17,13 @@ describe("the head", () => {
       screen.getByText(reads("Squad as of the GW12 deadline. Transfers since then are not visible to DeltaXI.")),
     ).toBeVisible();
     expect(screen.getByText("Checked 29 Nov, 19:52 UTC")).toBeVisible();
+    expect(screen.queryByText(/Free Hit/)).not.toBeInTheDocument();
+  });
+
+  it("says after a Free Hit that this is the squad FPL gave back", async () => {
+    await showStrategies(afterFreeHit(listExample));
+    expect(screen.getByText(reads(GIVEN_BACK))).toBeVisible();
+    expect(screen.queryByText(/Squad as of/)).not.toBeInTheDocument();
   });
 });
 

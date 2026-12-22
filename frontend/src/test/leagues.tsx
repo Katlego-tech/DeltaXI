@@ -49,6 +49,7 @@ interface LeagueView {
   gw?: string | null;
   overview?: Reply;
   differentials?: Reply;
+  me?: Reply;
 }
 
 /** Opens the league screen on what the API answers. */
@@ -57,8 +58,9 @@ export function openLeague({
   gw = null,
   overview = { body: overviewExample },
   differentials = { body: differentialsExample },
+  me = "unreachable",
 }: LeagueView = {}) {
-  const fetchMock = mockApi({ "/leagues/900/overview": overview, "/leagues/900/differentials": differentials });
+  const fetchMock = mockApi({ "/leagues/900/overview": overview, "/leagues/900/differentials": differentials, "/me": me });
   return { ...renderWithQueries(<LeagueScreen id="900" view={view} gw={gw} />), fetchMock };
 }
 

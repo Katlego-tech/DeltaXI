@@ -1,5 +1,5 @@
 import { SquadComparison } from "@/components/squad/squad-comparison";
-import type { ComparedPick, RivalSquadResponse } from "@/lib/api";
+import type { ComparedPick, MeResponse, RivalSquadResponse } from "@/lib/api";
 import example from "./fixtures/league-entry-squad.json";
 import { mockApi, renderWithQueries } from "./render";
 
@@ -35,13 +35,17 @@ export const nothingShared: RivalSquadResponse = {
   shared_element_ids: [],
 };
 
-export function openSquads(reply: Parameters<typeof mockApi>[0][string] = { body: squadExample }, gw: string | null = null) {
-  const fetchMock = mockApi({ "/leagues/900/entries/102/squad": reply });
+export function openSquads(
+  reply: Parameters<typeof mockApi>[0][string] = { body: squadExample },
+  gw: string | null = null,
+  me?: MeResponse,
+) {
+  const fetchMock = mockApi({ "/leagues/900/entries/102/squad": reply, "/me": me ? { body: me } : "unreachable" });
   return { ...renderWithQueries(<SquadComparison id="900" entryId="102" gw={gw} />), fetchMock };
 }
 
-export async function showSquads(body: RivalSquadResponse = squadExample, gw: string | null = null) {
-  const opened = openSquads({ body }, gw);
+export async function showSquads(body: RivalSquadResponse = squadExample, gw: string | null = null, me?: MeResponse) {
+  const opened = openSquads({ body }, gw, me);
   await opened.findByRole("heading", { level: 1, name: `You and ${body.rival.entry_name}` });
   return opened;
 }

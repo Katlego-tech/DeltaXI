@@ -1,7 +1,9 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { LeagueAssetOut, LeagueOverviewResponse } from "@/lib/api";
+import meExample from "@/lib/__fixtures__/me.json";
+import { LEAGUE_NOTE, playedFreeHit } from "@/test/free-hit";
 import { apiError } from "@/test/render";
 import {
   differentialsExample,
@@ -35,6 +37,21 @@ describe("the head", () => {
     expect(screen.getByRole("link", { name: "Leagues" })).toHaveAttribute("href", "/leagues");
   });
 
+  it.each(["radar", "threat"] as const)("says on the %s that my squad here is the one of my Free Hit", async (view) => {
+    await showLeague({ view, me: { body: playedFreeHit } });
+    expect(await screen.findByText(LEAGUE_NOTE)).toBeVisible();
+  });
+
+  it.each([
+    ["without a Free Hit", overviewExample, meExample],
+    ["for a gameweek before the Free Hit", { ...overviewExample, gameweek: 11 }, playedFreeHit],
+  ])("does not speak of a Free Hit squad %s", async (_, overview, me) => {
+    const { fetchMock } = await showLeague({ overview: { body: overview }, me: { body: me } });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await act(async () => {});
+    expect(screen.queryByText(/Free Hit squad/)).not.toBeInTheDocument();
+  });
+
   it("links the two views and marks the one shown", async () => {
     await showLeague();
     const views = screen.getByRole("navigation", { name: "League views" });
@@ -47,7 +64,7 @@ describe("the head", () => {
   it("carries the gameweek of the address to the API and to both views", async () => {
     const { fetchMock } = await showLeague({ gw: "12" });
     const asked = fetchMock.mock.calls.map(([url]) => String(url).split("/api/v1")[1]);
-    expect(asked.sort()).toEqual(["/leagues/900/differentials?gw=12", "/leagues/900/overview?gw=12"]);
+    expect(asked.sort()).toEqual(["/leagues/900/differentials?gw=12", "/leagues/900/overview?gw=12", "/me"]);
     expect(screen.getByRole("link", { name: "Differential radar" })).toHaveAttribute("href", "/leagues/900?gw=12");
     expect(screen.getByRole("link", { name: "Threat table" })).toHaveAttribute("href", "/leagues/900?view=threat&gw=12");
   });
