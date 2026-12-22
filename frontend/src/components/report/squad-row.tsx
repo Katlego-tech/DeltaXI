@@ -1,11 +1,13 @@
 import { Armband } from "@/components/shared/armband";
 import { FixtureRun } from "@/components/shared/fixture-run";
 import { Skeleton } from "@/components/shared/skeleton";
+import { PlayerLink } from "@/components/shared/player-link";
 import { StatusPill } from "@/components/shared/status-pill";
 import type { SquadFacts } from "@/lib/api";
 import { percent, signedInteger } from "@/lib/format";
+import type { Origin } from "@/lib/href";
 import { cn } from "@/lib/utils";
-import { CELL, Cell, ROW_NAME } from "@/components/shared/cell";
+import { CELL, Cell } from "@/components/shared/cell";
 import { PriceCells } from "./price-cells";
 
 /** `--row` is the row's fill; `--edge` carries it 12 px past the table on both sides. */
@@ -24,11 +26,19 @@ function toughFixtures(facts: SquadFacts, elementId: number) {
   return new Set(cited?.map(Number));
 }
 
-export function SquadRow({ facts, elementId, bench }: { facts: SquadFacts; elementId: number; bench: boolean }) {
+interface SquadRowProps {
+  facts: SquadFacts;
+  elementId: number;
+  bench: boolean;
+  gw: string | null;
+}
+
+export function SquadRow({ facts, elementId, bench, gw }: SquadRowProps) {
   const player = facts.players[elementId]!;
   const at = `/squad/players/${elementId}`;
   const tough = toughFixtures(facts, elementId);
   const { position, news } = player;
+  const from: Origin = { gw };
   const plain = player.status === "a" && !news;
   return (
     <tr
@@ -43,11 +53,8 @@ export function SquadRow({ facts, elementId, bench }: { facts: SquadFacts; eleme
       </td>
       <th role="rowheader" scope="row" className={cn(CELL, plain ? "col-span-9" : "col-span-12")}>
         <span className="flex items-center gap-[7px]">
-          <span
-            data-fact={`${at}/web_name`}
-            className={cn(ROW_NAME, "whitespace-nowrap")}
-          >
-            {player.web_name}
+          <span data-fact={`${at}/web_name`} className="whitespace-nowrap">
+            <PlayerLink player={player} from={from} />
           </span>{" "}
           <span className="text-small text-muted-foreground">
             <span data-fact={`${at}/team_short_name`}>{player.team_short_name}</span>

@@ -10,6 +10,8 @@ import {
   percent,
   signedInteger,
   timestamp,
+  dayTimeOnly,
+  zoneOf,
 } from "./format";
 
 // Expected values are the examples of web.md, "Number formatting".
@@ -67,6 +69,10 @@ describe("times", () => {
   it("names the zone", () => {
     expect(timestamp("2026-11-29T19:51:30Z")).toBe("29 Nov, 19:51 UTC");
     expect(dayTime("2026-12-01T18:30:00Z")).toBe("Tue 1 Dec, 18:30 UTC");
+  });
+  it("gives a kick-off without its zone, which is named once for all of them", () => {
+    expect(dayTimeOnly("2026-12-02T19:30:00Z")).toBe("Wed 2 Dec, 19:30");
+    expect(zoneOf("2026-12-02T19:30:00Z")).toBe("UTC");
   });
   it.each([
     [3720, "1 h 2 min"],

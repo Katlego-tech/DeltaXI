@@ -12,11 +12,17 @@ const STARTERS = 11;
 const BENCH = 4;
 const WIDTHS = [40, 172, 224, 46, 58, 60, 262, 50, 50, 84, 96, 70, 58, 76];
 
+interface SquadTableProps {
+  facts?: SquadFacts;
+  /** The gameweek of the address, for the way back from a player. */
+  gw?: string | null;
+}
+
 /**
  * My fifteen in squad order. Without facts it shows its headings and empty rows. A poll for the summary that brings the same
  * facts does not draw it again.
  */
-export const SquadTable = memo(function SquadTable({ facts }: { facts?: SquadFacts }) {
+export const SquadTable = memo(function SquadTable({ facts, gw = null }: SquadTableProps) {
   // An object with numeric keys comes back in key order, so the order is taken from the slots.
   const squad = facts && Object.values(facts.players).sort((a, b) => a.squad_slot - b.squad_slot);
   const rows = (from: number, count: number) =>
@@ -24,7 +30,7 @@ export const SquadTable = memo(function SquadTable({ facts }: { facts?: SquadFac
       ? squad
           .slice(from, from + count)
           .map(({ element_id }) => (
-            <SquadRow key={element_id} facts={facts} elementId={element_id} bench={from === STARTERS} />
+            <SquadRow key={element_id} facts={facts} elementId={element_id} bench={from === STARTERS} gw={gw} />
           ))
       : Array.from({ length: count }, (_, i) => <SquadRowSkeleton key={i} index={i} />);
   return (

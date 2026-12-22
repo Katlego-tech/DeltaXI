@@ -1,5 +1,6 @@
 import { CELL } from "@/components/shared/cell";
 import type { LeagueAssetOut } from "@/lib/api";
+import type { Origin } from "@/lib/href";
 import { cn } from "@/lib/utils";
 import { RadarRow } from "./radar-row";
 
@@ -10,9 +11,10 @@ interface RadarGroupProps {
   empty: string;
   assets: LeagueAssetOut[];
   span: number;
+  from: Origin;
 }
 
-export function RadarGroup({ name, hint, empty, assets, span }: RadarGroupProps) {
+export function RadarGroup({ name, hint, empty, assets, span, from }: RadarGroupProps) {
   return (
     <tbody role="rowgroup" className="block desk:table-row-group">
       <tr role="row" className="block pt-[18px] pb-0.5 desk:table-row">
@@ -29,7 +31,9 @@ export function RadarGroup({ name, hint, empty, assets, span }: RadarGroupProps)
         </th>
       </tr>
       {assets.length > 0 ? (
-        assets.map((asset, i) => <RadarRow key={asset.element_id} asset={asset} span={span} first={i === 0} />)
+        assets.map((asset, i) => (
+          <RadarRow key={asset.element_id} asset={asset} span={span} from={from} first={i === 0} />
+        ))
       ) : (
         <tr role="row" className="block desk:table-row">
           <td role="cell" colSpan={5} className={cn(CELL, "text-muted-foreground desk:h-9 desk:border-t-0")}>

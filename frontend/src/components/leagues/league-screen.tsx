@@ -6,8 +6,8 @@ import { ErrorState } from "@/components/shell/error-state";
 import { PageHead, PageHeadSkeleton } from "@/components/shell/page-head";
 import type { LeagueOverviewResponse } from "@/lib/api";
 import { timestamp } from "@/lib/format";
+import type { Origin, View } from "@/lib/href";
 import { LeaderComparison } from "./leader-comparison";
-import type { View } from "./league-href";
 import { LeagueTabs } from "./league-tabs";
 import { Radar } from "./radar";
 import { ThreatTable } from "./threat-table";
@@ -23,6 +23,7 @@ interface LeagueScreenProps {
 /** Which players separate me from this league, and who hurts my rank most? */
 export function LeagueScreen({ id, gw, view }: LeagueScreenProps) {
   const { data: overview, error, isFetching, refetch } = useOverview(id, gw);
+  const from: Origin = { league: id, view, gw };
   if (!overview && error) return <ErrorState error={error} subject="leagues" onRetry={refetch} busy={isFetching} />;
   return (
     <>
@@ -38,11 +39,11 @@ export function LeagueScreen({ id, gw, view }: LeagueScreenProps) {
       {overview ? <Head {...overview} /> : <PageHeadSkeleton label="Loading the league" />}
       <LeagueTabs id={id} view={view} gw={gw} />
       {view === "threat" ? (
-        <ThreatTable overview={overview} />
+        <ThreatTable overview={overview} from={from} />
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-8 side:grid-cols-[minmax(0,1fr)_316px] side:gap-14">
-          <Radar overview={overview} />
-          <LeaderComparison id={id} gw={gw} />
+          <Radar overview={overview} from={from} />
+          <LeaderComparison id={id} gw={gw} from={from} />
         </div>
       )}
     </>

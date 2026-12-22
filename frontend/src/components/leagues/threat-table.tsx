@@ -1,6 +1,7 @@
 import { CELL, ColumnHeader } from "@/components/shared/cell";
 import { Skeleton } from "@/components/shared/skeleton";
 import type { LeagueOverviewResponse } from "@/lib/api";
+import type { Origin } from "@/lib/href";
 import { cn } from "@/lib/utils";
 import { GapKey, GapScale, gapScale } from "./exposure-gap";
 import { ThreatRow, ThreatRowSkeleton } from "./threat-row";
@@ -8,7 +9,7 @@ import { ThreatRow, ThreatRowSkeleton } from "./threat-row";
 const WIDTHS = [230, 150, 100, 100, 140, undefined, 130];
 
 /** Who gains the league more than me, in the API's order: worst first. */
-export function ThreatTable({ overview }: { overview?: LeagueOverviewResponse }) {
+export function ThreatTable({ overview, from }: { overview?: LeagueOverviewResponse; from: Origin }) {
   const threats = overview?.rank_threat;
   const scale = gapScale(threats ?? []);
   return (
@@ -54,7 +55,13 @@ export function ThreatTable({ overview }: { overview?: LeagueOverviewResponse })
           <tbody role="rowgroup" className="block desk:table-row-group">
             {!threats && Array.from({ length: 8 }, (_, i) => <ThreatRowSkeleton key={i} />)}
             {threats?.map((asset) => (
-              <ThreatRow key={asset.element_id} asset={asset} entries={overview!.n_entries} scale={scale} />
+              <ThreatRow
+                key={asset.element_id}
+                asset={asset}
+                entries={overview!.n_entries}
+                scale={scale}
+                from={from}
+              />
             ))}
             {threats?.length === 0 && (
               <tr role="row" className="block border-t border-rule py-3 desk:table-row desk:border-0">

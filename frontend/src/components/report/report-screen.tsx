@@ -28,7 +28,7 @@ export function ReportScreen({ gw }: { gw: string | null }) {
           <FlagSummary facts={facts} counts={counts} />
           <TeamFacts facts={facts} />
         </Brief>
-        <SquadTable facts={facts} />
+        <SquadTable facts={facts} gw={gw} />
       </>
     );
   }

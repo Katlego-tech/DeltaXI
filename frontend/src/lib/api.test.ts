@@ -3,6 +3,9 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import differentialsExample from "@/test/fixtures/league-differentials.json";
 import overviewExample from "@/test/fixtures/league-overview.json";
 import leaguesExample from "@/test/fixtures/leagues.from-contract.json";
+import squadExample from "@/test/fixtures/league-entry-squad.json";
+import playerExample from "@/test/fixtures/player.json";
+import playerLeaguesExample from "@/test/fixtures/player-leagues.json";
 import reportExample from "@/test/fixtures/report.json";
 import { apiError, mockApi } from "@/test/render";
 import healthExample from "./__fixtures__/health.json";
@@ -17,7 +20,10 @@ import {
   type LeagueOverviewResponse,
   type LeaguesResponse,
   type MeResponse,
+  type PlayerLeagueView,
+  type PlayerResponse,
   type ReportResponse,
+  type RivalSquadResponse,
 } from "./api";
 
 /** JSON imports widen string unions to string, so the contract is compared with its unions widened. */
@@ -40,6 +46,9 @@ describe("the api.md examples", () => {
     expectTypeOf(leaguesExample).toExtend<Widened<LeaguesResponse>>();
     expectTypeOf(overviewExample).toExtend<Widened<LeagueOverviewResponse>>();
     expectTypeOf(differentialsExample).toExtend<Widened<DifferentialsResponse>>();
+    expectTypeOf(squadExample).toExtend<Widened<RivalSquadResponse>>();
+    expectTypeOf(playerExample).toExtend<Widened<PlayerResponse>>();
+    expectTypeOf(playerLeaguesExample.leagues).toExtend<Widened<PlayerLeagueView[]>>();
   });
 
   it("use only the values the contract names", () => {
@@ -55,7 +64,14 @@ describe("the api.md examples", () => {
     expect(healthExample).toEqual(JSON.parse(backend));
   });
 
-  it.each(["report", "league-overview", "league-differentials"])("copy the served %s byte for byte", (name) => {
+  it.each([
+    "report",
+    "league-overview",
+    "league-differentials",
+    "league-entry-squad",
+    "player",
+    "player-leagues",
+  ])("copy the served %s byte for byte", (name) => {
     const copy = readFileSync(`src/test/fixtures/${name}.json`);
     expect(copy.equals(readFileSync(`../backend/tests/fixtures/api/${name}.json`))).toBe(true);
   });

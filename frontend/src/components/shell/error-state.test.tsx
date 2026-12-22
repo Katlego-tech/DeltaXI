@@ -46,6 +46,7 @@ describe("ErrorState", () => {
     ["report", "The report appears here after the next refresh."],
     ["strategies", "The strategies appear here after the next refresh."],
     ["leagues", "Your leagues appear here after the next refresh."],
+    ["player", "The player appears here after the next refresh."],
   ] as const)("says what will appear on the %s page", (subject, sentence) => {
     const error = new ApiError(404, { code: "no_squad_yet", message: "", details: { reason: "entry_not_ingested" } }, null);
     render(<ErrorState error={error} subject={subject} />);
@@ -55,6 +56,17 @@ describe("ErrorState", () => {
   it("links back to the league an entry is not in", () => {
     show("entry_not_in_league", { league_id: 900, entry_id: 7 });
     expect(screen.getByRole("link")).toHaveAttribute("href", "/leagues/900");
+  });
+
+  it("keeps the gameweek of the address on the way back to the league", () => {
+    const error = new ApiError(404, { code: "entry_not_in_league", message: "", details: { league_id: 900 } }, null);
+    render(<ErrorState error={error} subject="leagues" gw="12" />);
+    expect(screen.getByRole("link", { name: "Go to the league" })).toHaveAttribute("href", "/leagues/900?gw=12");
+  });
+
+  it("leads back to the league when the rival has no picks", () => {
+    show("comparison_target_missing_picks", { league_id: 900, entry_id: 102, gameweek: 12 });
+    expect(screen.getByRole("link", { name: "Go to the league" })).toHaveAttribute("href", "/leagues/900");
   });
 
   it("offers another try when the backend does not answer", async () => {
