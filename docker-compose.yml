@@ -9,7 +9,7 @@ x-backend: &backend
     # Empty means "use the default in backend/app/config.py".
     DELTAXI_ENTRY_ID: ${DELTAXI_ENTRY_ID:-}
     DELTAXI_LEAGUE_SIZE_CAP: ${DELTAXI_LEAGUE_SIZE_CAP:-}
-    DELTAXI_CORS_ORIGIN: ${DELTAXI_CORS_ORIGIN:-}
+    DELTAXI_CORS_ORIGIN: ${DELTAXI_CORS_ORIGIN:-http://localhost:${DELTAXI_FRONTEND_PORT:-3000}}
     DELTAXI_DATABASE_URL: ${DELTAXI_DATABASE_URL:-postgresql+psycopg://deltaxi:deltaxi@postgres:5432/deltaxi}
     DELTAXI_REDIS_URL: ${DELTAXI_REDIS_URL:-redis://redis:6379/0}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -73,6 +73,25 @@ services:
       timeout: 6s
       retries: 6
       start_period: 10s
+
+  frontend:
+    image: deltaxi-frontend:dev
+    build:
+      context: ./frontend
+      args:
+        # The browser calls this address, so it is compiled in: rebuild after changing it.
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${DELTAXI_BACKEND_PORT:-8000}}
+    ports:
+      - "127.0.0.1:${DELTAXI_FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
 
 volumes:
   postgres-data:

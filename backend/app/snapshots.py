@@ -1,5 +1,8 @@
 """The stored results the API serves.
 
+A squad report is a `Report` row, one for each distinct set of facts. The refresh job writes them
+with `refresh_report`; a request only reads them.
+
 League metrics live in Redis under `metrics:{league_id}:{gameweek}`. They are only a copy: the
 picks in PostgreSQL are the source, so without Redis everything is computed from them again.
 """
@@ -8,10 +11,12 @@ import asyncio
 import logging
 from collections.abc import Collection
 from datetime import datetime
+from decimal import Decimal
 
 from pydantic import ValidationError
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
+from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import col, or_, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -22,7 +27,16 @@ from app.metrics import (
     PickRow,
     league_metrics,
 )
-from app.models import GameweekPick, LeagueEligibility, LeagueEntry, Manager, MiniLeague
+from app.models import (
+    GameweekPick,
+    LeagueEligibility,
+    LeagueEntry,
+    Manager,
+    MiniLeague,
+    NarrativeStatus,
+    Report,
+)
+from app.report.facts import build_squad_facts, facts_hash
 
 logger = logging.getLogger(__name__)
 
@@ -144,3 +158,57 @@ async def rebuild_league_snapshots(
             logger.info("no metrics for league %s gameweek %s: %s", affected_id, gameweek, error)
             continue
         await write_snapshot(redis, metrics)
+
+
+async def read_report(session: AsyncSession, manager_id: int, gameweek: int) -> Report | None:
+    """The report on `gameweek` whose facts were built last."""
+    newest_first = (
+        select(Report)
+        .where(Report.manager_id == manager_id, Report.gameweek == gameweek)
+        .order_by(col(Report.generated_at).desc())
+        .limit(1)
+    )
+    return (await session.exec(newest_first)).first()
+
+
+async def refresh_report(
+    session: AsyncSession,
+    manager_id: int,
+    gameweek: int,
+    *,
+    tough_run_fdr: Decimal,
+    generated_at: datetime,
+) -> Report:
+    """Build the facts for `gameweek` and make their row the newest. The caller commits.
+
+    Unchanged facts keep their row and only record the new fetch times. Facts seen before the
+    newest ones get their old row back, dated `generated_at`. A stored narrative is never touched.
+    Raises what `build_squad_facts` raises, with nothing written.
+    """
+    built = await build_squad_facts(session, manager_id, gameweek, tough_run_fdr=tough_run_fdr)
+    facts, digest = built.model_dump(mode="json"), facts_hash(built)
+    newest = await read_report(session, manager_id, gameweek)
+    if newest is not None and newest.facts_hash == digest:
+        newest.facts = facts
+        await session.flush()
+        return newest
+    stored = await session.exec(
+        insert(Report)
+        .values(
+            manager_id=manager_id,
+            gameweek=gameweek,
+            squad_as_of_gameweek=built.squad_as_of_gameweek,
+            facts=facts,
+            facts_hash=digest,
+            summary_status=NarrativeStatus.not_requested,
+            generated_at=generated_at,
+        )
+        .on_conflict_do_update(
+            index_elements=["manager_id", "gameweek", "facts_hash"],
+            set_={"facts": facts, "generated_at": generated_at},
+        )
+        .returning(Report),
+        execution_options={"populate_existing": True},
+    )
+    report: Report = stored.scalars().one()
+    return report

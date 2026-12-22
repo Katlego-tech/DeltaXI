@@ -2,7 +2,7 @@
 
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Protocol
 
 from fastapi import Depends, Request
@@ -13,6 +13,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.metrics import LeagueMetrics
 from app.models import IngestionRun, RunKind, RunStatus
 from app.schemas import PartialInfo, PartialLeague, StaleInfo, StaleReason, Status
+
+# Twice the 12 h reference cadence: the scheduler has stopped without recording a failure.
+REFRESH_OVERDUE_AFTER = timedelta(hours=24)
 
 
 class UpstreamState(Protocol):
@@ -70,6 +73,18 @@ async def read_run_history(session: AsyncSession, kind: RunKind) -> RunHistory:
     return await _read_history(session, [RunStatus.complete], col(IngestionRun.kind) == kind)
 
 
+async def read_entry_history(
+    session: AsyncSession, manager_id: int | None, gameweek: int | None = None
+) -> RunHistory:
+    """Runs that fetched a squad: of one manager and for one gameweek, where they are given."""
+    conditions = [col(IngestionRun.kind) == RunKind.entry]
+    if manager_id is not None:
+        conditions.append(col(IngestionRun.target_id) == manager_id)
+    if gameweek is not None:
+        conditions.append(col(IngestionRun.gameweek) == gameweek)
+    return await _read_history(session, [RunStatus.complete], *conditions)
+
+
 async def read_league_history(session: AsyncSession, league_id: int, gameweek: int) -> RunHistory:
     return await _read_history(
         session,
@@ -86,27 +101,38 @@ def compute_stale(
     upstream_down: bool,
     now: datetime,
     check_refresh: bool = False,
+    awaited_since: datetime | None = None,
+    bootstrap_fetched_at: datetime | None = None,
 ) -> StaleInfo | None:
-    """Stale when FPL cannot be reached or, with `check_refresh`, when the last refresh failed.
+    """Why the payload is only the last good data, or None. The first reason that applies wins.
 
-    The data is as old as its oldest last complete run.
+    FPL cannot be reached; with `check_refresh`, the last refresh failed; `awaited_since` is when
+    the last squad was fetched, given when a deadline has passed since; `bootstrap_fetched_at` is
+    more than a day ago. The data is as old as its oldest last complete run.
     """
     reason: StaleReason
     if upstream_down:
         reason = "upstream_down"
     elif check_refresh and any(history.refresh_failed for history in histories):
         reason = "refresh_failed"
+    elif awaited_since is not None:
+        reason = "awaiting_ingest"
+    elif bootstrap_fetched_at is not None and now - bootstrap_fetched_at > REFRESH_OVERDUE_AFTER:
+        reason = "refresh_overdue"
     else:
         return None
     finished = [run.finished_at for h in histories if (run := h.last_complete) and run.finished_at]
-    since = min(finished, default=now).replace(microsecond=0)
+    oldest = min(finished, default=now)
+    since = awaited_since if awaited_since and reason == "awaiting_ingest" else oldest
+    since = since.replace(microsecond=0)
     failed = [run for h in histories if (run := h.newest) and run.status == RunStatus.failed]
     latest_failure = max(failed, key=lambda run: run.started_at, default=None)
+    failure_matters = reason in ("upstream_down", "refresh_failed")
     return StaleInfo(
         reason=reason,
         since=since,
         age_seconds=int((now - since).total_seconds()),
-        last_error=latest_failure.error if latest_failure else None,
+        last_error=latest_failure.error if latest_failure and failure_matters else None,
     )
 
 
