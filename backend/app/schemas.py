@@ -3,7 +3,9 @@
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, PlainSerializer
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, PlainSerializer
+
+from app.models import LeagueEligibility, Position
 
 
 def _to_utc_seconds(moment: datetime) -> str:
@@ -13,6 +15,13 @@ def _to_utc_seconds(moment: datetime) -> str:
 # UTC, whole seconds, always a trailing Z in JSON.
 UtcDateTime = Annotated[
     AwareDatetime, PlainSerializer(_to_utc_seconds, return_type=str, when_used="json")
+]
+
+# GKP, DEF, MID or FWD in JSON, not the integer the enum holds.
+PositionName = Annotated[
+    Position,
+    BeforeValidator(lambda value: Position.__members__.get(value, value)),
+    PlainSerializer(lambda position: position.name, return_type=str, when_used="json"),
 ]
 
 Status = Literal["complete", "partial", "stale"]
@@ -45,6 +54,16 @@ class Envelope(BaseModel):
     status: Status
     partial: PartialInfo | None
     stale: StaleInfo | None
+
+
+class LeagueRef(BaseModel):
+    league_id: int
+    name: str
+    eligibility: LeagueEligibility
+    size: int
+    size_cap: int
+    skip_reason: str | None
+    analysed: bool
 
 
 class ErrorDetail(BaseModel):
