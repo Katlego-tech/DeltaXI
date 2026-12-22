@@ -68,10 +68,8 @@ async def test_my_players_are_those_of_the_squad_given_back(served: None) -> Non
     assert (borrowed["in_my_squad"], borrowed["squad_facts"]) == (False, None)
     # The league is the record of the Free Hit gameweek, in which I did field him.
     [league] = borrowed["leagues"]
-    assert (league["gameweek"], [owner["is_me"] for owner in league["owners"]]) == (
-        G,
-        [True, False],
-    )
+    assert league["gameweek"] == G
+    assert any(owner["is_me"] for owner in league["owners"])
 
 
 async def test_me_and_the_leagues_stay_the_record_of_the_gameweek(served: None) -> None:

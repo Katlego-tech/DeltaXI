@@ -860,7 +860,7 @@ GIVEN_BACK = "You played Free Hit in GW12 and FPL has given the earlier squad ba
 
 def test_r7_the_gameweek_of_the_squad_given_back() -> None:
     """Constructed: the worked payload as if Free Hit had been played in GW12."""
-    squad_from = "Your squad is the one from GW11."
+    squad_from = "Your squad is from GW11."
     assert check(specific(squad_from, FROM), AFTER_FREE_HIT) == []
     assert check(specific(squad_from, AS_OF), AFTER_FREE_HIT) == [("R7", "gw11")]
     assert check(specific("Haaland is captain in GW11.", CAPTAIN), AFTER_FREE_HIT) == [
