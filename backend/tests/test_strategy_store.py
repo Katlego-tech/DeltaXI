@@ -132,13 +132,13 @@ async def test_the_caller_commits(stored: None, session: Session, db: AsyncSessi
     assert rows_in(session) == []
 
 
-async def test_unchanged_facts_store_nothing(
+async def test_unchanged_facts_store_no_row_and_are_dated_again(
     stored: None, session: Session, db: AsyncSession
 ) -> None:
     first = [row.id for row in await refresh(db)]
     assert [row.id for row in await refresh(db, hours=1)] == first
     assert {row.id for row in rows_in(session)} == set(first)
-    assert {row.generated_at for row in rows_in(session)} == {FETCHED}
+    assert {row.generated_at for row in rows_in(session)} == {FETCHED + HOUR}
 
 
 async def test_a_changed_threshold_stores_one_row_and_changing_back_none(
@@ -157,15 +157,13 @@ async def test_a_changed_threshold_stores_one_row_and_changing_back_none(
     assert (new.generated_at, new.explanation) == (FETCHED + HOUR, None)
     assert new.explanation_status == NarrativeStatus.not_requested
     assert len(rows_in(session)) == len(IDS) + 1
+    new_id = new.id
 
     back = await refresh(db, hours=2)
     assert [row.id for row in back] == list(before)
     assert len(rows_in(session)) == len(IDS) + 1
     dates = {row.id: row.generated_at for row in rows_in(session)}
-    assert dates == dict.fromkeys(before, FETCHED) | {
-        new.id: FETCHED + HOUR,
-        template.id: FETCHED + 2 * HOUR,
-    }
+    assert dates == dict.fromkeys(before, FETCHED + 2 * HOUR) | {new_id: FETCHED + HOUR}
     assert (back[0].explanation, back[0].explanation_status, back[0].model) == (
         {"sentences": []},
         NarrativeStatus.ok,
@@ -331,6 +329,9 @@ async def test_a_changed_league_stores_a_row_for_that_league_only(
     before = {row.id for row in await refresh(db)}
     after = await refresh(db, hours=1)
     assert {row.id for row in after} == before
+    assert {(row.league_id, row.generated_at) for row in rows_in(session)} == {
+        (league_id, FETCHED + HOUR) for league_id in (None, 9001, 9002)
+    }
 
     session.exec(
         select(LeagueEntry).where(LeagueEntry.league_id == 9002, LeagueEntry.rank == 1)

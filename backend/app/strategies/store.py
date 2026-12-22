@@ -171,12 +171,12 @@ async def refresh_strategies(
     thresholds: Thresholds,
     generated_at: datetime,
 ) -> list[StrategyResult]:
-    """Run every strategy for `gameweek` and make its row the newest. The caller commits.
+    """Run every strategy for `gameweek` and date its row `generated_at`. The caller commits.
 
-    Unchanged facts keep their row as it is. Facts seen before the newest ones get their old row
-    back, dated `generated_at`. A stored explanation is never touched. The rows are in registry
-    order, then by league; a strategy that failed has none. Raises what `build_context` raises, with
-    nothing written.
+    Facts seen before keep their row, and its explanation is never touched; new facts get a new
+    row. Every row this step produced carries `generated_at`, so a row dated earlier than the
+    newest ones belongs to a strategy or league that this step could not compute. The rows are in
+    registry order, then by league. Raises what `build_context` raises, with nothing written.
     """
     ctx = await build_context(session, manager_id, gameweek, thresholds)
     return [
@@ -191,20 +191,6 @@ async def _store(
     draft: StrategyResultDraft,
     generated_at: datetime,
 ) -> StrategyResult:
-    newest_first = (
-        select(StrategyResult)
-        .where(
-            StrategyResult.manager_id == manager_id,
-            StrategyResult.gameweek == gameweek,
-            StrategyResult.strategy_id == draft.strategy_id,
-            col(StrategyResult.league_id).is_not_distinct_from(draft.league_id),
-        )
-        .order_by(col(StrategyResult.generated_at).desc())
-        .limit(1)
-    )
-    newest = (await session.exec(newest_first)).first()
-    if newest is not None and newest.facts_hash == draft.facts_hash:
-        return newest
     stored = await session.exec(
         insert(StrategyResult)
         .values(
