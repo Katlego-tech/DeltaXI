@@ -723,13 +723,17 @@ def _is_plain_letter(letter: str) -> bool:
     return latin and all(c.isascii() for c in _normalise(letter) if c.isalpha())
 
 
+# Control, format, unassigned, private-use and surrogate code points: none has a glyph of its own.
+_UNSEEN = ("Cc", "Cf", "Cn", "Co", "Cs")
+
+
 def _characters(text: str) -> Iterator[_Finding]:
     """R1: nothing invisible, and no letter that only looks like one of a to z.
 
     Rejected and not stripped, because the text is shown as it was written.
     """
     for offset, c in enumerate(text):
-        if unicodedata.category(c) in ("Cc", "Cf") and not _LINE_BREAK.match(c):
+        if unicodedata.category(c) in _UNSEEN and not _LINE_BREAK.match(c):
             yield "R1", offset, f"text has the invisible or control character U+{ord(c):04X}"
             break
     for offset, c in enumerate(text):

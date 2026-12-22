@@ -202,9 +202,10 @@ def captaincy_payload() -> Json:
     }
 
 
-def check_captaincy(sentence: Json) -> Found:
+def check_captaincy(sentence: Json, payload: Json | None = None) -> Found:
     output = good_strategy() | {"strategy_id": "captaincy", "application": [sentence] * 2}
-    violations = validate(output, captaincy_payload(), CATALOGUE, "strategy", "captaincy")
+    facts = payload or captaincy_payload()
+    violations = validate(output, facts, CATALOGUE, "strategy", "captaincy")
     return [(v.rule, token(v)) for v in violations if v.sentence_index == 2]
 
 
@@ -422,6 +423,10 @@ def test_r1_forty_words_pass() -> None:
         "\ufeffHaaland has form 3.8.",
         "Haaland has\tform 3.8.",
         "Haaland has form 3.8\x00.",
+        "Wi\u2065rtz and Haaland have form 3.8.",  # unassigned
+        "Wi\U000e0000rtz and Haaland have form 3.8.",  # unassigned, tag block
+        "Wi\ue000rtz and Haaland have form 3.8.",  # private use
+        "Wi\ud800rtz and Haaland have form 3.8.",  # lone surrogate
     ],
 )
 def test_r1_invisible_and_control_characters(text: str) -> None:
@@ -613,6 +618,7 @@ def test_r3_strategy_sections_have_one_kind_each() -> None:
         ("Erling Haaland has form 3.8.", FORM),
         ("Erling has form 3.8.", FORM),
         ("Haaland\u2019s form is 3.8.", FORM),
+        ("Haaland\u02bcs form is 3.8.", FORM),
         ("Calvert-Lewin has form 5.0.", "/squad/players/346/form"),
         ("Calvert\u2011Lewin has form 5.0.", "/squad/players/346/form"),
     ],
@@ -989,6 +995,14 @@ def test_r9_captain_is_not_backed_by_the_strategy_id() -> None:
     assert check_captaincy(specific("Alysson is captain.", f"{facts}/options/0/web_name")) == [
         ("R9", "captain")
     ]
+
+
+def test_r9_captain_is_not_backed_by_a_strategy_vice_captain_flag() -> None:
+    payload = captaincy_payload()
+    payload["strategies"]["captaincy"]["facts"]["options"][0]["is_vice_captain"] = True
+    flag = "/strategies/captaincy/facts/options/0/is_vice_captain"
+    assert check_captaincy(specific("Alysson is captain.", flag), payload) == [("R9", "captain")]
+    assert check_captaincy(specific("Alysson is vice-captain.", flag), payload) == []
 
 
 def test_r9_bench_is_backed_by_the_bench_count() -> None:
