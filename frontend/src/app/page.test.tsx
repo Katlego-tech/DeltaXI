@@ -1,35 +1,33 @@
 import { screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { apiError, mockApi, renderWithQueries } from "@/test/render";
+import { reportExample } from "@/test/report";
 import Page from "./page";
+
+const open = async (query: Record<string, string | string[]> = {}) =>
+  renderWithQueries(await Page({ params: Promise.resolve({}), searchParams: Promise.resolve(query) }));
 
 it.each([
   ["No squad to show yet", { status: 404, body: apiError("no_squad_yet", { reason: "entry_not_ingested" }) }],
-  // The report route does not exist in the backend yet; this page's own address is fine.
+  // An API that does not know the route is a fault between the two programs; the address is fine.
   ["DeltaXI could not load this page", { status: 404, body: apiError("not_found", { path: "/api/v1/report" }) }],
   ["DeltaXI could not load this page", "unreachable" as const],
 ])("shows %s from the real reply", async (title, reply) => {
   mockApi({ "/report": reply });
-  renderWithQueries(<Page />);
+  await open();
   expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
 });
 
-it("heads the page with the gameweek and the squad's date once a report exists", async () => {
-  // The envelope of the api.md §5.3 example.
-  mockApi({
-    "/report": {
-      body: {
-        gameweek: 13,
-        squad_as_of_gameweek: 12,
-        generated_at: "2026-11-29T19:51:30Z",
-        status: "complete",
-        partial: null,
-        stale: null,
-      },
-    },
-  });
-  renderWithQueries(<Page />);
+it("shows the report for the next gameweek", async () => {
+  const fetchMock = mockApi({ "/report": { body: reportExample } });
+  await open();
   expect(await screen.findByRole("heading", { level: 1, name: "Gameweek 13 report" })).toBeVisible();
-  expect(screen.getByText(/Squad as of the GW12 deadline/)).toBeVisible();
-  expect(screen.getByText("Facts built 29 Nov, 19:51 UTC")).toBeVisible();
+  expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/\/api\/v1\/report$/);
+});
+
+it("passes the gameweek of the address on as it stands", async () => {
+  const fetchMock = mockApi({ "/report": { status: 422, body: apiError("validation_error") } });
+  await open({ gw: "x&y" });
+  expect(await screen.findByRole("heading", { level: 1, name: "This address is not valid" })).toBeVisible();
+  expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/\/report\?gw=x%26y$/);
 });
