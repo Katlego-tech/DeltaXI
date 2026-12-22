@@ -1,0 +1,51 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, UnreachableError, type ErrorCode } from "@/lib/api";
+import { ErrorState } from "./error-state";
+
+const show = (code: ErrorCode, details: Record<string, unknown> = {}) =>
+  render(<ErrorState error={new ApiError(404, { code, message: "developer text", details }, null)} />);
+
+describe("ErrorState", () => {
+  it.each<[ErrorCode, Record<string, unknown>, string]>([
+    ["no_squad_yet", { reason: "entry_not_ingested" }, "No squad to show yet"],
+    ["season_complete", { gameweek: 38 }, "The season is over"],
+    ["no_report", { gameweek: 3 }, "No report was stored for gameweek 3"],
+    ["strategy_not_found", { strategy_id: "x" }, "There is no such strategy"],
+    ["league_not_found", { league_id: 1 }, "You are not in a league with this ID"],
+    ["league_skipped", { skip_reason: "skipped — public league" }, "skipped — public league"],
+    ["no_league_data", { league_id: 900, gameweek: 12 }, "No data for this league in gameweek 12"],
+    ["my_picks_missing", { gameweek: 12 }, "Your own picks for gameweek 12 are missing"],
+    ["entry_not_in_league", { league_id: 900, entry_id: 7 }, "That entry is not in this league"],
+    ["player_not_found", { element_id: 1 }, "FPL has no player with this ID"],
+    ["comparison_target_missing_picks", { entry_id: 102, gameweek: 12 }, "Entry 102\u2019s picks were not stored for gameweek 12"],
+    ["no_comparison_target", {}, "You are the only entry in this league"],
+    ["data_not_ready", { what: "report" }, "Your report is being built"],
+    ["data_incomplete", { missing: "fixture 12" }, "FPL data is missing a piece"],
+    ["db_unavailable", {}, "DeltaXI could not load this page"],
+    ["internal_error", {}, "DeltaXI could not load this page"],
+    ["validation_error", {}, "This address is not valid"],
+  ])("explains %s without the developer text", (code, details, title) => {
+    show(code, details);
+    expect(screen.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    expect(screen.queryByText(/developer text/)).not.toBeInTheDocument();
+  });
+
+  it("gives the reason there is no squad", () => {
+    show("no_squad_yet", { reason: "season_not_started", next_deadline_time: "2026-12-01T18:30:00Z" });
+    expect(screen.getByText(/first deadline has not passed.*Tue 1 Dec, 18:30 UTC/)).toBeVisible();
+  });
+
+  it("links back to the league an entry is not in", () => {
+    show("entry_not_in_league", { league_id: 900, entry_id: 7 });
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/leagues/900");
+  });
+
+  it("offers another try when the backend does not answer", async () => {
+    const onRetry = vi.fn();
+    render(<ErrorState error={new UnreachableError()} onRetry={onRetry} />);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+});
