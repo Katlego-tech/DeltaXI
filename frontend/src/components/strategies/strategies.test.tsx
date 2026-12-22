@@ -94,6 +94,13 @@ describe("the list", () => {
     expect(row).not.toHaveTextContent(/On track|Consider action|Not applicable|Needs league data/);
   });
 
+  it("names a league in a verdict that gives its id", async () => {
+    await showStrategies(listWithLeagues);
+    const row = item("Mini-league tactics Invented league 9001");
+    expect(row).toHaveTextContent("behind the leader of Invented league 9001 with 26 gameweeks left");
+    expect(row).not.toHaveTextContent("of league 9001");
+  });
+
   it("keeps the row of a strategy that needs a league", async () => {
     await showStrategies();
     const row = item("Mini-league tactics");

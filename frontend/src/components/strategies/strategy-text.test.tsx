@@ -162,6 +162,21 @@ describe("facts of every strategy", () => {
   };
   const templateLeague = withFacts(templateExample, { leagues: [league] });
 
+  it("names a league in both of Claude's parts, and still marks what a sentence cites", async () => {
+    // INVENTED sentences.
+    const specific = { text: "In league 9001 you are 40 points behind.", kind: "specific" as const, fact_refs: ["/strategies/minileague/facts/gap"] };
+    const general = { text: "League 9001 rewards patience.", kind: "general" as const, fact_refs: [] };
+    await showStrategy({
+      ...leagueExample,
+      narrative: { ...captaincyExample.narrative, application: [specific], explanation: [general] },
+    });
+    expect(within(meaning()).getByText("In Invented league 9001 you are 40 points behind.")).toBeVisible();
+    expect(screen.getByText("Invented league 9001 rewards patience.")).toBeVisible();
+    await userEvent.click(within(meaning()).getByRole("button", { name: "Show 1 fact" }));
+    expect(texts()).toEqual(["40"]);
+    expect(within(meaning()).getByRole("button", { name: "Hide facts" })).toBeVisible();
+  });
+
   it("marks the entry counts of a partial league", async () => {
     expect(await openCiting(partialLeague, ["/n_entries", "/expected_entries", "/squad_as_of_gameweek"])).toEqual([]);
     expect(texts()).toEqual(expect.arrayContaining(["2", "3", "GW12"]));

@@ -5,11 +5,14 @@ import type { NarrativeCommon, NarrativeSentence } from "@/lib/api";
 import { describeFact, elementsShowing, resolves, type FactDocuments } from "@/lib/facts";
 import { timestamp } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { withLeagueNames, type NamedLeagues } from "@/lib/words";
 
 interface NarrativeTextProps {
   sentences: NarrativeSentence[];
   /** What the sentences' fact references point into. */
   documents: FactDocuments;
+  /** For sentences that can give a league by its ID. */
+  leagues?: NamedLeagues;
   /** False where the heading already says that the text is general. */
   tagGeneral?: boolean;
 }
@@ -19,7 +22,7 @@ const placesOf = (pointer: string, documents: FactDocuments) =>
   resolves(pointer, documents) ? elementsShowing(pointer) : [];
 
 /** Claude's sentences as plain text. Pressing a sentence's button marks the facts it cites. */
-export function NarrativeText({ sentences, documents, tagGeneral = true }: NarrativeTextProps) {
+export function NarrativeText({ sentences, documents, leagues, tagGeneral = true }: NarrativeTextProps) {
   const [open, setOpen] = useState<{ text: string; elsewhere: string[] } | null>(null);
   const refs = sentences.find(({ text }) => text === open?.text)?.fact_refs;
 
@@ -45,7 +48,7 @@ export function NarrativeText({ sentences, documents, tagGeneral = true }: Narra
         const count = fact_refs.length;
         return (
           <li key={text} className={cn(tagGeneral && kind === "general" && "text-muted-foreground")}>
-            <span>{text}</span>{" "}
+            <span>{withLeagueNames(text, leagues)}</span>{" "}
             {kind === "general" ? (
               tagGeneral && <span className="text-small">General advice</span>
             ) : (

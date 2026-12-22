@@ -2,7 +2,7 @@ import Link from "next/link";
 import { OutcomePill } from "@/components/shared/outcome-pill";
 import type { LeagueRef, PartialLeague, StrategyListItem as Item } from "@/lib/api";
 import { strategyHref } from "@/lib/href";
-import { leagueName } from "@/lib/words";
+import { leagueName, withLeagueNames } from "@/lib/words";
 
 /** Name and pill, the verdict, the arrow; on a phone the verdict goes below. */
 export const ITEM =
@@ -54,7 +54,7 @@ export function StrategyListItem({ item, leagues }: { item: Item; leagues: Leagu
           ))}
         </div>
       </div>{" "}
-      <p className="max-w-[76ch] text-reading max-desk:order-last max-desk:col-span-full">{verdict.summary}</p>
+      <p className="max-w-[76ch] text-reading max-desk:order-last max-desk:col-span-full">{withLeagueNames(verdict.summary, leagues)}</p>
       <svg
         width="7"
         height="12"

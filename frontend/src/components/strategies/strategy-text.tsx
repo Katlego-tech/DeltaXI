@@ -3,6 +3,7 @@ import { NarrativeState } from "@/components/shared/narrative-state";
 import { NarrativeText, WrittenBy } from "@/components/shared/narrative-text";
 import { Section } from "@/components/shared/section";
 import type { StrategyDetailResponse, StrategyId } from "@/lib/api";
+import type { NamedLeagues } from "@/lib/words";
 
 export const MEANING = "What it means for you";
 
@@ -17,12 +18,13 @@ const HOW: Record<StrategyId, string> = {
 
 interface StrategyTextProps {
   strategy: StrategyDetailResponse;
+  leagues: NamedLeagues;
   paused: boolean;
   onCheckAgain: () => void;
 }
 
 /** Claude's two parts. Without them the first heading stays and says why. */
-export function StrategyText({ strategy, paused, onCheckAgain }: StrategyTextProps) {
+export function StrategyText({ strategy, leagues, paused, onCheckAgain }: StrategyTextProps) {
   const { gameweek, squad_as_of_gameweek, squad_from_gameweek, strategy_id, facts, verdict, squad_facts, narrative } =
     strategy;
   const documents = useMemo(
@@ -48,14 +50,14 @@ export function StrategyText({ strategy, paused, onCheckAgain }: StrategyTextPro
     <div className="min-w-0 space-y-6">
       <Section title={MEANING} headingRef={heading}>
         {application ? (
-          <NarrativeText sentences={application} documents={documents} />
+          <NarrativeText sentences={application} documents={documents} leagues={leagues} />
         ) : (
           <NarrativeState noun="explanation" narrative={narrative} paused={paused} onCheckAgain={checkAgain} />
         )}
       </Section>
       {explanation && (
         <Section title={HOW[strategy_id]}>
-          <NarrativeText sentences={explanation} documents={documents} tagGeneral={false} />
+          <NarrativeText sentences={explanation} documents={documents} leagues={leagues} tagGeneral={false} />
         </Section>
       )}
       <WrittenBy {...narrative} />
