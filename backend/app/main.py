@@ -9,9 +9,11 @@ from redis.asyncio import Redis
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from app.api import health, leagues, report
+from app.cache import TtlCache
 from app.config import Settings
 from app.db import create_engine
 from app.errors import ApiJSONResponse, install_error_handling
+from app.fpl_client import FplClient
 
 
 @asynccontextmanager
@@ -19,7 +21,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
     app.state.engine = create_engine(settings.database_url)
     app.state.redis = Redis.from_url(settings.redis_url)
-    yield
+    async with FplClient(TtlCache(app.state.redis)) as fpl_client:
+        app.state.fpl_client = fpl_client
+        yield
     await app.state.redis.aclose()
     await app.state.engine.dispose()
 

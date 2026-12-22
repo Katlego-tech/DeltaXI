@@ -1,22 +1,21 @@
 """GET /api/v1/health against real PostgreSQL and Redis, up, down and hanging."""
 
-import asyncio
 import json
-import socket
 import time
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from conftest import running
+from conftest import running, silent_server
 from sqlmodel import Session
 from testcontainers.community.postgres import PostgresContainer
 
 from app.api.health import HealthResponse
+from app.cache import TtlCache
+from app.fpl_client import FplClient, FplNotFound, FplUnavailable
 from app.freshness import read_upstream_down, status_of
 from app.main import create_app
 from app.models import Gameweek, IngestionRun, RunKind, RunStatus
@@ -38,29 +37,6 @@ async def get_health(*, upstream_down: bool | None = None) -> httpx.Response:
         app.dependency_overrides[read_upstream_down] = lambda: upstream_down
     async with running(app) as client:
         return await client.get(HEALTH)
-
-
-@pytest.fixture
-def closed_port() -> Iterator[int]:
-    """A port that refuses connections: bound here, so nothing else can take it, never listening."""
-    with socket.socket() as reserved:
-        reserved.bind(("127.0.0.1", 0))
-        yield reserved.getsockname()[1]
-
-
-@asynccontextmanager
-async def silent_server() -> AsyncIterator[int]:
-    """A server that accepts connections and never answers."""
-
-    async def swallow(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        await reader.read()
-        writer.close()
-
-    server = await asyncio.start_server(swallow, "127.0.0.1", 0)
-    try:
-        yield server.sockets[0].getsockname()[1]
-    finally:
-        server.close()
 
 
 def iso(moment: datetime) -> str:
@@ -298,13 +274,33 @@ async def test_upstream_down_before_any_run(environment: pytest.MonkeyPatch) -> 
 
 
 async def test_upstream_flag_is_read_from_the_client(environment: pytest.MonkeyPatch) -> None:
-    class DownClient:
-        upstream_down = True
-
+    answers = iter([503, 503, 503, 503, 404])
+    transport = httpx.MockTransport(lambda request: httpx.Response(next(answers)))
     app = create_app()
-    app.state.fpl_client = DownClient()
     async with running(app) as client:
-        assert (await client.get(HEALTH)).json()["upstream"] == "down"
+        assert isinstance(app.state.fpl_client, FplClient)
+        assert (await client.get(HEALTH)).json()["upstream"] == "ok"
+
+        # The same client with FPL replaced, so that nothing here reaches the network.
+        cache = TtlCache(app.state.redis)
+        async with FplClient(cache, transport=transport, sleep=AsyncMock()) as fpl:
+            app.state.fpl_client = fpl
+            with pytest.raises(FplUnavailable):
+                await fpl.get_fixtures()
+            body = (await client.get(HEALTH)).json()
+            assert (body["upstream"], body["stale"]["reason"]) == ("down", "upstream_down")
+
+            with pytest.raises(FplNotFound):
+                await fpl.get_entry(0)
+            assert (await client.get(HEALTH)).json()["upstream"] == "ok"
+
+
+async def test_shutdown_closes_the_fpl_client(environment: pytest.MonkeyPatch) -> None:
+    app = create_app()
+    async with running(app):
+        fpl: FplClient = app.state.fpl_client
+    with pytest.raises(RuntimeError, match="closed"):
+        await fpl.get_fixtures()
 
 
 async def test_degraded_outranks_stale_but_keeps_the_stale_object(
