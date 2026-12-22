@@ -11,11 +11,18 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fake_fpl import FakeClock, FakeFpl, make_client
 from fastapi import FastAPI
+from redis.asyncio import Redis
 from sqlalchemy import Engine, create_engine, text
 from sqlmodel import Session, SQLModel
+from sqlmodel.ext.asyncio.session import AsyncSession
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
+
+from app.db import create_engine as create_async_engine
+from app.db import open_session
+from app.fpl_client import FplClient
 
 BACKEND = Path(__file__).resolve().parent.parent
 
@@ -119,3 +126,36 @@ def environment(
     monkeypatch.setenv("DELTAXI_DATABASE_URL", database_url)
     monkeypatch.setenv("DELTAXI_REDIS_URL", redis_url)
     return monkeypatch
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+def fpl(clock: FakeClock) -> FakeFpl:
+    return FakeFpl(clock)
+
+
+@pytest.fixture
+async def redis(redis_url: str) -> AsyncIterator[Redis]:
+    async with Redis.from_url(redis_url) as redis:
+        await redis.flushdb()
+        yield redis
+        await redis.flushdb()
+
+
+@pytest.fixture
+async def client(fpl: FakeFpl, redis: Redis) -> AsyncIterator[FplClient]:
+    async with make_client(fpl, redis) as client:
+        yield client
+
+
+@pytest.fixture
+async def db(engine: Engine, database_url: str) -> AsyncIterator[AsyncSession]:
+    """An async session of the app's own kind, on the emptied database."""
+    async_engine = create_async_engine(database_url)
+    async with open_session(async_engine) as session:
+        yield session
+    await async_engine.dispose()

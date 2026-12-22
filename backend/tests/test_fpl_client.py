@@ -3,16 +3,25 @@
 import asyncio
 import json
 import logging
-import random
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from conftest import silent_server
+from fake_fpl import (
+    BASE,
+    FETCHED_AT,
+    RESPONSE_SECONDS,
+    Answer,
+    FakeClock,
+    FakeFpl,
+    make_client,
+    ok,
+    recorded,
+)
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
@@ -29,120 +38,9 @@ from app.fpl_client import (
     FplUnavailable,
 )
 
-FIXTURES = Path(__file__).parent / "fixtures" / "fpl"
-BASE = "https://fantasy.premierleague.com/api/"
 LEAGUE = 1338122
 KEY = "fpl:bootstrap-static"
 TWELVE_HOURS = 43_200
-FETCHED_AT = datetime(2026, 12, 22, 9, 43, 54, tzinfo=UTC)
-RESPONSE_SECONDS = 0.4
-
-type Answer = httpx.Response | Exception
-
-
-def recorded(file: str) -> bytes:
-    return (FIXTURES / file).read_bytes()
-
-
-def ok(body: bytes | Any) -> httpx.Response:
-    return httpx.Response(200, content=body if isinstance(body, bytes) else json.dumps(body))
-
-
-class FakeClock:
-    """Time that passes only when the client sleeps or FPL takes time to answer."""
-
-    def __init__(self) -> None:
-        self.now = 1000.0
-        self.sleeps: list[float] = []
-
-    def monotonic(self) -> float:
-        return self.now
-
-    async def sleep(self, seconds: float) -> None:
-        self.sleeps.append(seconds)
-        self.now += seconds
-        await asyncio.sleep(0)  # let any other task run, as a real sleep would
-
-
-class FakeFpl:
-    """Answers with the recorded file for a path, or with whatever a test has queued."""
-
-    def __init__(self, clock: FakeClock) -> None:
-        manifest = json.loads(recorded("manifest.json"))
-        self.recordings = {item["path"]: item for item in manifest["files"]}
-        self.clock = clock
-        self.queue: list[Answer] = []
-        self.requests: list[httpx.Request] = []
-        self.spans: list[tuple[float, float]] = []
-        self.active = 0
-        self.most_active = 0
-
-    async def handle(self, request: httpx.Request) -> httpx.Response:
-        self.active += 1
-        self.most_active = max(self.most_active, self.active)
-        self.requests.append(request)
-        started = self.clock.now
-        try:
-            await asyncio.sleep(0)
-            self.clock.now += RESPONSE_SECONDS
-            answer = self.queue.pop(0) if self.queue else self.recording(request)
-            if isinstance(answer, Exception):
-                raise answer
-            return answer
-        finally:
-            self.spans.append((started, self.clock.now))
-            self.active -= 1
-
-    def recording(self, request: httpx.Request) -> httpx.Response:
-        item = self.recordings[str(request.url).removeprefix(BASE)]
-        return httpx.Response(item["status"], content=recorded(item["file"]))
-
-    @property
-    def paths(self) -> list[str]:
-        return [str(request.url).removeprefix(BASE) for request in self.requests]
-
-    @property
-    def gaps(self) -> list[float]:
-        """Seconds from the end of each response to the start of the next request."""
-        return [
-            later[0] - earlier[1]
-            for earlier, later in zip(self.spans, self.spans[1:], strict=False)
-        ]
-
-
-@pytest.fixture
-def clock() -> FakeClock:
-    return FakeClock()
-
-
-@pytest.fixture
-def fpl(clock: FakeClock) -> FakeFpl:
-    return FakeFpl(clock)
-
-
-@pytest.fixture
-async def redis(redis_url: str) -> AsyncIterator[Redis]:
-    async with Redis.from_url(redis_url) as redis:
-        await redis.flushdb()
-        yield redis
-        await redis.flushdb()
-
-
-def make_client(fpl: FakeFpl, redis: Redis) -> FplClient:
-    return FplClient(
-        TtlCache(redis, monotonic=fpl.clock.monotonic),
-        transport=httpx.MockTransport(fpl.handle),
-        monotonic=fpl.clock.monotonic,
-        sleep=fpl.clock.sleep,
-        uniform=random.Random(14).uniform,  # noqa: S311  (politeness, not security)
-        now=lambda: FETCHED_AT + timedelta(seconds=fpl.clock.now - 1000.0),
-    )
-
-
-@pytest.fixture
-async def client(fpl: FakeFpl, redis: Redis) -> AsyncIterator[FplClient]:
-    async with make_client(fpl, redis) as client:
-        yield client
 
 
 # --- Every endpoint, over the recorded responses ---
