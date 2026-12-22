@@ -18,12 +18,21 @@ export const INVALID_ADDRESS = { title: "This address is not valid", link: TO_RE
 
 const LOAD_FAILED: Explanation = { title: "DeltaXI could not load this page", retry: true };
 
-function explain(error: Error, subject: "report" | "strategies"): Explanation {
+/** What the page that failed was going to show. */
+type Subject = "report" | "strategies" | "leagues";
+
+const APPEARS: Record<Subject, string> = {
+  report: "The report appears",
+  strategies: "The strategies appear",
+  leagues: "Your leagues appear",
+};
+
+function explain(error: Error, subject: Subject): Explanation {
   if (!(error instanceof ApiError)) return LOAD_FAILED;
   const { code, details } = error;
   switch (code as ErrorCode) {
     case "no_squad_yet":
-      return { title: "No squad to show yet", body: noSquadReason(details) };
+      return { title: "No squad to show yet", body: noSquadReason(details, subject) };
     case "season_complete":
       return { title: "The season is over", body: "There is no next gameweek to report on.", link: TO_LEAGUES };
     case "no_report":
@@ -47,6 +56,7 @@ function explain(error: Error, subject: "report" | "strategies"): Explanation {
       return {
         title: `Your own picks for gameweek ${details.gameweek} are missing`,
         body: "Without them your exposure cannot be worked out.",
+        link: TO_LEAGUES,
       };
     case "entry_not_in_league":
       return {
@@ -64,7 +74,7 @@ function explain(error: Error, subject: "report" | "strategies"): Explanation {
       return { title: "You are the only entry in this league" };
     case "data_not_ready":
       return {
-        title: subject === "report" ? "Your report is being built" : "Your strategies are being built",
+        title: subject === "report" ? "Your report is being built" : `Your ${subject} are being built`,
         body: error.retryAfter ? `This page tries again in ${error.retryAfter} seconds.` : undefined,
       };
     case "data_incomplete":
@@ -85,7 +95,7 @@ function explain(error: Error, subject: "report" | "strategies"): Explanation {
   }
 }
 
-function noSquadReason({ reason, next_deadline_time: deadline }: Record<string, unknown>) {
+function noSquadReason({ reason, next_deadline_time: deadline }: Record<string, unknown>, subject: Subject) {
   switch (reason) {
     case "season_not_started":
       return typeof deadline === "string"
@@ -94,13 +104,13 @@ function noSquadReason({ reason, next_deadline_time: deadline }: Record<string, 
     case "entry_not_found":
       return "FPL has no entry with this ID. Check DELTAXI_ENTRY_ID.";
     default:
-      return "Your entry has not been loaded from FPL. The report appears here after the next refresh.";
+      return `Your entry has not been loaded from FPL. ${APPEARS[subject]} here after the next refresh.`;
   }
 }
 
 interface ErrorStateProps {
   error: Error;
-  subject?: "report" | "strategies";
+  subject?: Subject;
   onRetry?: () => void;
   /** True while the page is being asked for again. */
   busy?: boolean;

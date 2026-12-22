@@ -42,6 +42,16 @@ describe("ErrorState", () => {
     expect(screen.getByText(/first deadline has not passed.*Tue 1 Dec, 18:30 UTC/)).toBeVisible();
   });
 
+  it.each([
+    ["report", "The report appears here after the next refresh."],
+    ["strategies", "The strategies appear here after the next refresh."],
+    ["leagues", "Your leagues appear here after the next refresh."],
+  ] as const)("says what will appear on the %s page", (subject, sentence) => {
+    const error = new ApiError(404, { code: "no_squad_yet", message: "", details: { reason: "entry_not_ingested" } }, null);
+    render(<ErrorState error={error} subject={subject} />);
+    expect(screen.getByText(`Your entry has not been loaded from FPL. ${sentence}`)).toBeVisible();
+  });
+
   it("links back to the league an entry is not in", () => {
     show("entry_not_in_league", { league_id: 900, entry_id: 7 });
     expect(screen.getByRole("link")).toHaveAttribute("href", "/leagues/900");

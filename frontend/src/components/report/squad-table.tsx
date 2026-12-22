@@ -1,10 +1,10 @@
 "use client";
 
 import { memo, type ReactNode } from "react";
+import { ColumnHeader } from "@/components/shared/cell";
 import { gameweeksOf, RUN_COLUMNS } from "@/components/shared/fixture-run";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { SquadFacts } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import { FixtureKey } from "./fixture-key";
 import { SquadRow, SquadRowSkeleton } from "./squad-row";
 
@@ -61,54 +61,54 @@ export const SquadTable = memo(function SquadTable({ facts }: { facts?: SquadFac
           </colgroup>
           <thead role="rowgroup" className="hidden desk:table-header-group">
             <tr role="row">
-              <Header>
+              <ColumnHeader>
                 <span className="sr-only">Position</span>
-              </Header>
-              <Header>Player</Header>
-              <Header>
+              </ColumnHeader>
+              <ColumnHeader>Player</ColumnHeader>
+              <ColumnHeader>
                 Availability and chance <br />
                 of playing next round
-              </Header>
-              <Header right>Form</Header>
-              <Header right>
+              </ColumnHeader>
+              <ColumnHeader right>Form</ColumnHeader>
+              <ColumnHeader right>
                 Exp. pts <br />
                 by FPL
-              </Header>
-              <Header right>
+              </ColumnHeader>
+              <ColumnHeader right>
                 Owned <br />
                 by
-              </Header>
-              <Header className="pl-[22px]">{squad ? <Gameweeks of={gameweeksOf(squad[0]!)} /> : "Next five fixtures"}</Header>
-              <Header right>
+              </ColumnHeader>
+              <ColumnHeader className="pl-[22px]">{squad ? <Gameweeks of={gameweeksOf(squad[0]!)} /> : "Next five fixtures"}</ColumnHeader>
+              <ColumnHeader right>
                 Next 3 <br />
                 avg
-              </Header>
-              <Header right>
+              </ColumnHeader>
+              <ColumnHeader right>
                 Next 5 <br />
                 avg
-              </Header>
-              <Header right>
+              </ColumnHeader>
+              <ColumnHeader right>
                 Net <br />
                 transfers
-              </Header>
-              <Header right>
+              </ColumnHeader>
+              <ColumnHeader right>
                 Bought <br />
                 for
-              </Header>
-              <Header right>
+              </ColumnHeader>
+              <ColumnHeader right>
                 Price <br />
                 now
-              </Header>
-              <Header right>
+              </ColumnHeader>
+              <ColumnHeader right>
                 This <br />
                 GW
-              </Header>
-              <Header right>
+              </ColumnHeader>
+              <ColumnHeader right>
                 <SaleRule>
                   Sells for, <br />
                   by DeltaXI
                 </SaleRule>
-              </Header>
+              </ColumnHeader>
             </tr>
           </thead>
           <Group name="Starting XI">{rows(0, STARTERS)}</Group>
@@ -118,22 +118,6 @@ export const SquadTable = memo(function SquadTable({ facts }: { facts?: SquadFac
     </div>
   );
 });
-
-function Header({ right, className, children }: { right?: boolean; className?: string; children: ReactNode }) {
-  return (
-    <th
-      role="columnheader"
-      scope="col"
-      className={cn(
-        "narrow p-0 pb-2 text-left align-bottom text-small font-medium text-muted-foreground",
-        right && "text-right",
-        className,
-      )}
-    >
-      {children}
-    </th>
-  );
-}
 
 const Gameweeks = ({ of }: { of: number[] }) => (
   <span className={RUN_COLUMNS}>

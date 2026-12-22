@@ -3,7 +3,7 @@ import { NarrativeText, WrittenBy } from "@/components/shared/narrative-text";
 import { TextSkeleton } from "@/components/shared/skeleton";
 import type { ReportResponse } from "@/lib/api";
 import { useMemo, useRef } from "react";
-import { Section } from "./section";
+import { Section } from "@/components/shared/section";
 
 interface ReportSummaryProps {
   report: ReportResponse;

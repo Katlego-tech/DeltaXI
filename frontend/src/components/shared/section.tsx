@@ -7,7 +7,7 @@ interface SectionProps {
   children: ReactNode;
 }
 
-/** A part of the report under its own heading, which also names it for a screen reader. */
+/** A part of a screen under its own heading, which also names it for a screen reader. */
 export function Section({ title, headingRef, children }: SectionProps) {
   const id = useId();
   return (

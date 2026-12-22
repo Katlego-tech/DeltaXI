@@ -5,7 +5,7 @@ import { StatusPill } from "@/components/shared/status-pill";
 import type { SquadFacts } from "@/lib/api";
 import { percent, signedInteger } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { CELL, Cell } from "./cell";
+import { CELL, Cell, ROW_NAME } from "@/components/shared/cell";
 import { PriceCells } from "./price-cells";
 
 /** `--row` is the row's fill; `--edge` carries it 12 px past the table on both sides. */
@@ -45,7 +45,7 @@ export function SquadRow({ facts, elementId, bench }: { facts: SquadFacts; eleme
         <span className="flex items-center gap-[7px]">
           <span
             data-fact={`${at}/web_name`}
-            className="text-reading leading-[21px] font-[650] whitespace-nowrap [font-stretch:96%]"
+            className={cn(ROW_NAME, "whitespace-nowrap")}
           >
             {player.web_name}
           </span>{" "}

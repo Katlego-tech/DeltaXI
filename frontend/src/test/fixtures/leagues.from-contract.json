@@ -1,0 +1,13 @@
+{
+  "gameweek": 12, "generated_at": "2026-11-29T19:49:30Z", "status": "complete", "partial": null, "stale": null,
+  "size_cap": 100,
+  "leagues": [
+    {"league_id": 900, "name": "Invented league 900", "eligibility": "eligible", "size": 4, "size_cap": 100, "skip_reason": null,
+     "league_type": "x", "analysed": true, "ingested_gameweek": 12, "metrics_status": "complete", "n_entries": 4, "expected_entries": 4, "my_rank": 3, "my_total": 690,
+     "last_run": {"run_id": "c2c3b484-f060-769c-eab3-0f1e3e1bc6d0", "status": "complete", "gameweek": 12, "started_at": "2026-11-29T19:50:40Z", "finished_at": "2026-11-29T19:51:10Z", "failed_entry_ids": [], "error": null}},
+    {"league_id": 9200, "name": "Invented large league", "eligibility": "skipped_size", "size": 215, "size_cap": 100, "skip_reason": "skipped — 215 entries exceeds the cap of 100",
+     "league_type": "x", "analysed": false, "ingested_gameweek": null, "metrics_status": null, "n_entries": null, "expected_entries": null, "my_rank": null, "my_total": null, "last_run": null},
+    {"league_id": 9100, "name": "Invented public league", "eligibility": "skipped_public", "size": 250000, "size_cap": 100, "skip_reason": "skipped — public league",
+     "league_type": "s", "analysed": false, "ingested_gameweek": null, "metrics_status": null, "n_entries": null, "expected_entries": null, "my_rank": null, "my_total": null, "last_run": null}
+  ]
+}
