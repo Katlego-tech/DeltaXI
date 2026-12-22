@@ -794,6 +794,8 @@ async def test_a_squad_given_back_that_fpl_never_shows_holds_up_nothing_else(
     db: AsyncSession,
     start: Callable[..., Scheduler],
     play: Play,
+    clock: FakeClock,
+    redis: Redis,
     fpl: World,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -813,7 +815,68 @@ async def test_a_squad_given_back_that_fpl_never_shows_holds_up_nothing_else(
     assert await stored(db, Report) == []
     said = f"no report for gameweek {G + 1}: no picks for manager {ME} in gameweek {G - 1}"
     assert caplog.text.count(said) == 1
-    assert await play(start(), 10) == []  # the count is in the database
+    scheduler = start()
+    assert await play(scheduler, 10) == []  # the count is in the database
+
+    # From then on it is asked for every 12 hours, next to the reference data.
+    for _ in range(2):
+        await later(clock, redis)
+        assert await play(scheduler, 60) == [*REFERENCE, BEFORE]
+
+
+async def test_a_squad_given_back_is_fetched_after_an_outage_that_used_up_the_tries(
+    db: AsyncSession,
+    start: Callable[..., Scheduler],
+    play: Play,
+    clock: FakeClock,
+    redis: Redis,
+    fpl: World,
+) -> None:
+    await play(start())
+    await play_chip(db, G)
+    fpl.answers[""] = unavailable()  # to everything
+    scheduler = start()
+    during = await play(scheduler, 120)
+    tried = [run for run in await runs(db, RunKind.entry) if run.status == RunStatus.failed]
+    assert len(tried) == 13
+    assert during == [BEFORE] * 13 * 4  # the client asks 4 times before it gives up
+
+    fpl.answers = {BEFORE: ok(EARLIER_PICKS)}
+    assert await play(scheduler, 60, every=600) == []  # ten hours
+    await later(clock, redis, timedelta(hours=3))
+    assert await play(scheduler) == [*REFERENCE, BEFORE]
+    [report] = await stored(db, Report)
+    assert report.facts["squad_from_gameweek"] == G - 1
+    assert await play(scheduler, 10) == []
+
+
+async def test_the_next_deadline_ends_the_tries_for_a_squad_given_back(
+    db: AsyncSession,
+    start: Callable[..., Scheduler],
+    play: Play,
+    clock: FakeClock,
+    redis: Redis,
+    fpl: World,
+) -> None:
+    await play(start())
+    await play_chip(db, G)
+    fpl.answers[BEFORE] = httpx.Response(404)
+    scheduler = start()
+    assert await play(scheduler, 10) == [BEFORE] * 2
+
+    fpl.leagues = {}
+    coming = f"entry/{ME}/event/{G + 1}/picks/"
+    fpl.answers[coming] = ok(recorded(f"picks_{ME}_gw{G + 1}.json"))
+    [deadline] = [row["deadline_time"] for row in BOOTSTRAP["events"] if row["id"] == G + 1]
+    move_to(clock, datetime.fromisoformat(deadline) + MINUTE)
+    await redis.delete(BOOTSTRAP_KEY, FIXTURES_FETCHED_KEY)
+    asked = await play(scheduler, 24 * 6, every=600)
+    assert asked.count(f"entry/{ME}/history/") == 1
+    assert BEFORE not in asked
+    newest = (await runs(db, RunKind.entry))[-1]
+    assert (newest.gameweek, newest.status) == (G + 1, RunStatus.complete)
+    [report] = await stored(db, Report)
+    assert (report.gameweek, report.squad_as_of_gameweek) == (G + 2, G + 1)
 
 
 @pytest.mark.parametrize("chip", [None, G - 2])
