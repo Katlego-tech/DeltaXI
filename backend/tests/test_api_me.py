@@ -4,7 +4,7 @@ Manager-level numbers are synthetic and the leagues invented, as in `fixtures/ap
 """
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
