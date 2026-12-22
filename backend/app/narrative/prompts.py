@@ -73,8 +73,10 @@ SYSTEM_PROMPT = (
     "time (GW14 and GW15, never GW14-15). The task is for the gameweek in the payload's "
     "gameweek field. The 15 players are the lineup set at the squad_from_gameweek deadline. "
     "When that differs from squad_as_of_gameweek, the manager played Free Hit in "
-    "squad_as_of_gameweek and FPL has given the earlier squad back; you may say so in those "
-    "words only, citing both fields. Mention a different gameweek "
+    'squad_as_of_gameweek and FPL has given the earlier squad back. Say it only as "played '
+    'Free Hit in GW<squad_as_of_gameweek>", in a sentence that cites both fields and names no '
+    "gameweek other than those two. Say nothing else about a Free Hit unless you cite the chips "
+    "facts. Mention a different gameweek "
     "only when it is the gameweek value of a fixture or fact you cite.\n"
     "6. Teams: write the three-letter short name exactly as in the facts (for example LEE). "
     "Players: write the web_name exactly as in the facts.\n"

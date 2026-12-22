@@ -724,26 +724,24 @@ _CHIPS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
 )
 
 
+_FREE_HIT = next(chip for chip, code in _CHIPS if code == "freehit")
 _SQUAD_GAMEWEEKS = ("/squad_as_of_gameweek", "/squad_from_gameweek")
 
 
-def _tells_of_the_free_hit(
-    sentence: Sentence, text: str, chip: re.Match[str], payload: Mapping[str, Any]
-) -> bool:
-    """Whether `chip` is the Free Hit after which FPL gave the squad back.
+def _tells_of_the_free_hit(sentence: Sentence, text: str, payload: Mapping[str, Any]) -> bool:
+    """Whether all that `text` says of a Free Hit is that it was played in the last gameweek.
 
-    Only a Free Hit makes the two gameweeks of the squad differ. A sentence that cites both may name
-    them and no other, and of the two the chip goes with the nearer: the one it was played in.
+    Only a Free Hit makes the two gameweeks of the squad differ, so a sentence that cites both may
+    say so, in these words, once, and without naming another gameweek.
     """
     played_in, squad_from = (payload.get(pointer[1:]) for pointer in _SQUAD_GAMEWEEKS)
     if played_in == squad_from or not {*_SQUAD_GAMEWEEKS} <= {*sentence.fact_refs}:
         return False
-    named = [
-        (max(chip.start() - (offset + len(token)), offset - chip.end()), gameweek)
-        for offset, token, gameweek in _gameweeks(text)
-    ]
-    others = {gameweek for _, gameweek in named} - {played_in, squad_from}
-    return bool(named) and not others and min(named)[1] == played_in
+    named = {gameweek for _, _, gameweek in _gameweeks(text)}
+    said = re.search(rf"\bplayed (?:(?:your|the|a) )?(?i:free hit) in GW{played_in}\b", text)
+    return (
+        said is not None and named <= {played_in, squad_from} and len(_FREE_HIT.findall(text)) == 1
+    )
 
 
 def _without_chips(text: str) -> str:
@@ -931,7 +929,7 @@ def _claims(
         for match in chip.finditer(text):
             cited = any(leaf.value == code for leaf in pool.leaves)
             if not cited and not (
-                code == "freehit" and _tells_of_the_free_hit(sentence, whole, match, payload)
+                code == "freehit" and _tells_of_the_free_hit(sentence, whole, payload)
             ):
                 quoted = _quote("claim word", match[0].casefold())
                 yield "R9", match.start(), f"{quoted} is not supported by any cited fact"

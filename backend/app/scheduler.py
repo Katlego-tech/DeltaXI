@@ -261,8 +261,12 @@ class Scheduler:
     async def _restore_squad_if_due(
         self, session: AsyncSession, me: int, gameweek: int, runs: Sequence[IngestionRun]
     ) -> None:
-        """Fetch the squad a Free Hit gave back when that alone is missing. Nothing waits for it."""
-        if not _may_run(runs, self._now()):
+        """Fetch the squad a Free Hit gave back when that alone is missing. Nothing waits for it.
+
+        Like the reference stage it never stops for good: until the next deadline there is no
+        report without that squad.
+        """
+        if not _may_run(runs, self._now(), afterwards_every=REFERENCE_MAX_AGE):
             return
         missing = await read_missing_squad(session, me, gameweek)
         if missing is None or not await self._has_bootstrap():
