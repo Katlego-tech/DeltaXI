@@ -405,6 +405,19 @@ async def test_rows_of_other_managers_and_gameweeks_are_not_read(
                 is_captain=False,
                 is_vice_captain=False,
             ),
+            # The same gameweek as the squad's picks, two of the same players.
+            *(
+                GameweekPick(
+                    manager_id=other,
+                    gameweek=G,
+                    element_id=element_id,
+                    position=position,
+                    multiplier=1,
+                    is_captain=False,
+                    is_vice_captain=False,
+                )
+                for position, element_id in enumerate((411, 1), start=1)
+            ),
             ChipPlay(manager_id=other, name=ChipName.bboost, gameweek=5, played_at=later),
             transfer(411, 9, 150, manager_id=other),
             # A postponed fixture has no gameweek and is ignored.
@@ -611,6 +624,17 @@ def test_windows_stop_at_the_ends_of_the_season() -> None:
     assert second.prev5_avg_fdr == "3.00"
 
 
+def test_fixtures_just_outside_the_windows_are_ignored() -> None:
+    """Constructed rows for Raya's team, one gameweek beyond each end, with extreme difficulties."""
+    rows = worked_rows()
+    for fixture_id, gameweek in ((9901, G - 5), (9902, GW + 5)):
+        difficulty = {"team_h_difficulty": 5, "team_a_difficulty": 5}
+        rows.fixtures.append(
+            fixture_row(fixture_id, gameweek, team_h_id=1, team_a_id=5, **difficulty)
+        )
+    assert dump(derive(rows)) == EXPECTED
+
+
 def test_no_previous_fixtures_give_a_null_average() -> None:
     rows = worked_rows()
     rows.fixtures[:] = [row for row in rows.fixtures if row.id < 9000]
@@ -803,6 +827,17 @@ def test_purchase_and_sale_price_of_real_gw16_holdings(
 
 def test_latest_transfer_wins_without_a_free_hit() -> None:
     assert raya_holding(17, [(12, 52), (3, 50)], now_cost=54)[1:3] == (12, 52)
+
+
+@pytest.mark.parametrize("newest_first", [False, True])
+def test_the_later_of_two_buys_in_one_gameweek_wins(newest_first: bool) -> None:
+    """Constructed rows: bought, sold and bought back in the same gameweek, a little cheaper."""
+    first, second = transfer(1, 9, 61), transfer(1, 9, 58)
+    second.time += timedelta(hours=1)
+    rows = worked_rows()
+    rows.transfers.extend([second, first] if newest_first else [first, second])
+    holding = derive(rows).holdings[RAYA]
+    assert (holding.purchase_gameweek, holding.purchase_cost, holding.sell_cost) == (9, 58, 60)
 
 
 def test_free_hit_transfers_count_only_in_the_free_hit_gameweek() -> None:
