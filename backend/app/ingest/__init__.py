@@ -14,5 +14,16 @@ class GameweekNotLive(Exception):
         self.gw = gw
 
 
+class StandingsNotStored(Exception):
+    """FPL's standings have no gameweek, so those of an earlier one exist only where stored."""
+
+    def __init__(self, gw: int, league_id: int | None = None) -> None:
+        where = "" if league_id is None else f"league {league_id}: "
+        super().__init__(
+            f"{where}no standings stored for GW{gw}; "
+            "standings cannot be fetched for a past gameweek"
+        )
+
+
 class RunInProgress(Exception):
     """A run for the same kind, target and gameweek has not finished."""

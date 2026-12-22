@@ -603,7 +603,7 @@ def ingest_all(
     async def run(*ids: int, **options: Any) -> list[IngestionRun]:
         leagues = [await db.get_one(MiniLeague, league) for league in ids]
         options = {"size_cap": CAP, "force": True, "now": clock.utc_now, **options}
-        return await ingest_leagues(db, client, redis, leagues, G, **options)
+        return (await ingest_leagues(db, client, redis, leagues, G, **options)).runs
 
     return run
 

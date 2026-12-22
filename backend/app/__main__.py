@@ -14,12 +14,19 @@ from app.config import Settings
 from app.db import create_engine, open_session
 from app.errors import DATABASE_UNREACHABLE
 from app.fpl_client import FplClient, FplError
-from app.ingest import GameweekNotLive, RunInProgress
+from app.ingest import GameweekNotLive, RunInProgress, StandingsNotStored
 from app.ingest.entry import refresh_entry
-from app.ingest.leagues import discover_leagues, ingest_leagues, skip_reason_of
+from app.ingest.leagues import (
+    discover_leagues,
+    ingest_leagues,
+    read_standing_entries,
+    skip_reason_of,
+)
 from app.ingest.reference import current_event, refresh_reference
 from app.ingest.runs import utc_now
 from app.models import IngestionRun, Manager, RunKind, RunStatus
+
+type Outcome = tuple[list[IngestionRun], list[StandingsNotStored]]  # the runs, and refusals
 
 
 class CannotRun(Exception):
@@ -49,11 +56,11 @@ async def run_command(argv: Sequence[str] | None = None) -> int:
     engine = create_engine(settings.database_url)
     try:
         async with Redis.from_url(settings.redis_url) as redis, open_session(engine) as session:
-            runs = await _run(arguments, settings, redis, session)
+            runs, refused = await _run(arguments, settings, redis, session)
     except RunInProgress as error:
         print(f"{error}. If nothing else is running, that process was killed.", file=sys.stderr)
         return 1
-    except (CannotRun, FplError, GameweekNotLive) as error:
+    except (CannotRun, FplError, GameweekNotLive, StandingsNotStored) as error:
         print(error, file=sys.stderr)
         return 1
     except DATABASE_UNREACHABLE as error:
@@ -65,7 +72,10 @@ async def run_command(argv: Sequence[str] | None = None) -> int:
 
     for run in runs:
         _print_run(run)
-    return 0 if all(run.status == RunStatus.complete for run in runs) else 1
+    for refusal in refused:
+        print(refusal, file=sys.stderr)
+    complete = all(run.status == RunStatus.complete for run in runs)
+    return 0 if complete and not refused else 1
 
 
 def _print_run(run: IngestionRun) -> None:
@@ -81,48 +91,61 @@ def _print_run(run: IngestionRun) -> None:
 
 async def _run(
     arguments: argparse.Namespace, settings: Settings, redis: Redis, session: AsyncSession
-) -> list[IngestionRun]:
+) -> Outcome:
     cache = TtlCache(redis)
     async with FplClient(cache) as client:
         if arguments.command == "refresh-reference":
-            return [
-                await refresh_reference(session, client, cache, force=arguments.force, now=utc_now)
-            ]
+            run = await refresh_reference(
+                session, client, cache, force=arguments.force, now=utc_now
+            )
+            return [run], []
         entry_id, size_cap = settings.entry_id, settings.league_size_cap
         if entry_id is None:
             raise CannotRun("set DELTAXI_ENTRY_ID to your FPL entry id")
         if arguments.command == "refresh-entry":
-            return [await refresh_entry(session, client, entry_id, size_cap=size_cap, now=utc_now)]
+            run = await refresh_entry(session, client, entry_id, size_cap=size_cap, now=utc_now)
+            return [run], []
 
-        me = await session.exec(select(Manager.id).where(Manager.is_me))
-        if me.first() != entry_id:
-            raise CannotRun("your squad is not stored: run refresh-entry first")
-        gameweek = arguments.gw
-        if gameweek is None:
-            gameweek = current_event((await client.get_bootstrap()).events, utc_now())
-        if gameweek is None:
-            raise GameweekNotLive(None)
-        leagues = await discover_leagues(
-            session, client, entry_id, size_cap=size_cap, now=utc_now()
-        )
-        await session.commit()
-        if arguments.league is not None:
-            leagues = [league for league in leagues if league.id == arguments.league]
-            if not leagues:
-                raise CannotRun(f"league {arguments.league} is not one of your leagues")
-        for league in leagues:
-            if reason := skip_reason_of(league, size_cap):
-                print(f"league {league.id}: {reason}")
-        return await ingest_leagues(
-            session,
-            client,
-            redis,
-            leagues,
-            gameweek,
-            size_cap=size_cap,
-            force=arguments.force,
-            now=utc_now,
-        )
+        return await _run_leagues(arguments, session, client, redis, entry_id, size_cap)
+
+
+async def _run_leagues(
+    arguments: argparse.Namespace,
+    session: AsyncSession,
+    client: FplClient,
+    redis: Redis,
+    entry_id: int,
+    size_cap: int,
+) -> Outcome:
+    me = await session.exec(select(Manager.id).where(Manager.is_me))
+    if me.first() != entry_id:
+        raise CannotRun("your squad is not stored: run refresh-entry first")
+    current = current_event((await client.get_bootstrap()).events, utc_now())
+    if current is None:
+        raise GameweekNotLive(None)
+    gameweek: int = current if arguments.gw is None else arguments.gw
+    if gameweek < current and not await read_standing_entries(session, gameweek, arguments.league):
+        raise StandingsNotStored(gameweek, arguments.league)
+    leagues = await discover_leagues(session, client, entry_id, size_cap=size_cap, now=utc_now())
+    await session.commit()
+    if arguments.league is not None:
+        leagues = [league for league in leagues if league.id == arguments.league]
+        if not leagues:
+            raise CannotRun(f"league {arguments.league} is not one of your leagues")
+    for league in leagues:
+        if reason := skip_reason_of(league, size_cap):
+            print(f"league {league.id}: {reason}")
+    done = await ingest_leagues(
+        session,
+        client,
+        redis,
+        leagues,
+        gameweek,
+        size_cap=size_cap,
+        force=arguments.force,
+        now=utc_now,
+    )
+    return done.runs, done.refused
 
 
 if __name__ == "__main__":

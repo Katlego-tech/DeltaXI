@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from redis.asyncio import Redis
@@ -13,12 +14,14 @@ from app.fpl_client import (
     ClassicLeagueRef,
     EntryPicksResponse,
     EntryResponse,
+    Event,
     FplClient,
     FplError,
     FplNotFound,
     StandingsResult,
 )
-from app.ingest import GameweekNotLive
+from app.ingest import GameweekNotLive, StandingsNotStored
+from app.ingest.reference import current_event
 from app.ingest.runs import RunFailed, create_run, execute_run, known_values, utc_now
 from app.ingest.squads import gameweek_row, read_positions, store_picks
 from app.models import (
@@ -100,6 +103,34 @@ async def discover_leagues(
 # --- Ingestion ---
 
 
+@dataclass
+class LeaguePass:
+    """What one pass over the leagues has done so far."""
+
+    runs: list[IngestionRun] = field(default_factory=list[IngestionRun])
+    refused: list[StandingsNotStored] = field(default_factory=list[StandingsNotStored])
+    failed: set[int] = field(default_factory=set[int])  # entries, not tried again
+
+
+def require_live(events: Iterable[Event], gw: int, now: datetime) -> Event:
+    """The gameweek, or `GameweekNotLive` when it does not exist or its deadline is to come."""
+    for event in events:
+        if event.id == gw and event.deadline_time <= now:
+            return event
+    raise GameweekNotLive(gw)
+
+
+async def read_standing_entries(
+    session: AsyncSession, gw: int, league_id: int | None = None
+) -> list[int]:
+    """The stored entries of the league, or of any league, for the gameweek, the leader first."""
+    query = select(LeagueEntry.manager_id).where(LeagueEntry.gameweek == gw)
+    if league_id is not None:
+        query = query.where(LeagueEntry.league_id == league_id)
+    ordered = query.order_by(col(LeagueEntry.rank), col(LeagueEntry.manager_id))
+    return list(await session.exec(ordered))
+
+
 async def ingest_leagues(
     session: AsyncSession,
     client: FplClient,
@@ -110,28 +141,36 @@ async def ingest_leagues(
     size_cap: int,
     force: bool = False,
     now: Callable[[], datetime] = utc_now,
-) -> list[IngestionRun]:
-    """One pass over the eligible ones of `leagues`, the smallest first."""
+) -> LeaguePass:
+    """One pass over the eligible ones of `leagues`, the smallest first.
+
+    A league that is refused for want of stored standings does not stop the others.
+    """
     eligible = [
         (league.size, league.id)
         for league in leagues
         if league.eligibility == LeagueEligibility.eligible
     ]
-    failed_in_pass: set[int] = set()
-    return [
-        await ingest_league(
-            session,
-            client,
-            redis,
-            league_id,
-            gw,
-            size_cap=size_cap,
-            force=force,
-            failed_in_pass=failed_in_pass,
-            now=now,
-        )
-        for _, league_id in sorted(eligible)
-    ]
+    this_pass = LeaguePass()
+    for _, league_id in sorted(eligible):
+        try:
+            run = await ingest_league(
+                session,
+                client,
+                redis,
+                league_id,
+                gw,
+                size_cap=size_cap,
+                force=force,
+                this_pass=this_pass,
+                now=now,
+            )
+        except StandingsNotStored as error:
+            logger.warning("%s", error)
+            this_pass.refused.append(error)
+        else:
+            this_pass.runs.append(run)
+    return this_pass
 
 
 async def ingest_league(
@@ -143,37 +182,48 @@ async def ingest_league(
     *,
     size_cap: int,
     force: bool = False,
-    failed_in_pass: set[int] | None = None,
+    this_pass: LeaguePass | None = None,
     now: Callable[[], datetime] = utc_now,
 ) -> IngestionRun:
     """Store the standings of an eligible league and the picks of everyone in it but me.
 
     Picks that are already stored are not fetched again. Those of a finished gameweek may contain
-    automatic substitutions, so they are only fetched with `force`. The entries in `failed_in_pass`
-    are not tried, and those that fail here are added.
+    automatic substitutions, so they are only fetched with `force`. The entries that failed in
+    `this_pass` are not tried, and those that fail here are added.
+
+    FPL sends the standings of today only. For a gameweek before the current one the stored ones
+    are used, and never changed.
 
     `session` comes from `open_session` and has nothing pending; my own entry is stored. Raises
-    `GameweekNotLive`, `RunInProgress`, or `ValueError` for a league that is not eligible.
+    `GameweekNotLive`, `StandingsNotStored`, `RunInProgress`, or `ValueError` for a league that is
+    not eligible.
     """
     league = await session.get(MiniLeague, league_id, populate_existing=True)
     if league is None or league.eligibility != LeagueEligibility.eligible:
         raise ValueError(f"league {league_id} is not a stored, eligible league")
     me = await read_my_id(session)
-    events = {event.id: event for event in (await client.get_bootstrap()).events}
-    if gw not in events or events[gw].deadline_time > now():
-        raise GameweekNotLive(gw)
-    refused = events[gw].finished and not force
-    run = await create_run(session, RunKind.league, target_id=league_id, gameweek=gw, now=now())
-    tried_before = failed_in_pass if failed_in_pass is not None else set[int]()
+    events = (await client.get_bootstrap()).events
+    started = now()
+    refused = require_live(events, gw, started).finished and not force
+    members: list[int] | None = None
+    if gw != current_event(events, started):
+        members = await read_standing_entries(session, gw, league_id)
+        if not members:
+            raise StandingsNotStored(gw, league_id)
+    run = await create_run(session, RunKind.league, target_id=league_id, gameweek=gw, now=started)
+    tried_before = (this_pass or LeaguePass()).failed
     stored_now: list[int] = []
 
     async def work() -> RunStatus:
-        entries = await _read_standings(client, league_id, size_cap)
-        if len(entries) > size_cap:  # it grew since the entry was fetched
-            league.eligibility, league.size = LeagueEligibility.skipped_size, len(entries)
-            return RunStatus.complete
-        await _store_standings(session, league_id, gw, entries, me, now())
-        await session.commit()
+        entries = members
+        if entries is None:
+            standings = await _read_standings(client, league_id, size_cap)
+            if len(standings) > size_cap:  # it grew since the entry was fetched
+                league.eligibility, league.size = LeagueEligibility.skipped_size, len(standings)
+                return RunStatus.complete
+            await _store_standings(session, league_id, gw, standings, me, now())
+            await session.commit()
+            entries = list(standings)
 
         rivals = [entry_id for entry_id in entries if entry_id != me]
         stored = await _read_stored(session, gw, rivals)
