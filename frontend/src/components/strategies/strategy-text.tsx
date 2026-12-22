@@ -23,10 +23,15 @@ interface StrategyTextProps {
 
 /** Claude's two parts. Without them the first heading stays and says why. */
 export function StrategyText({ strategy, paused, onCheckAgain }: StrategyTextProps) {
-  const { strategy_id, facts, verdict, squad_facts, narrative } = strategy;
+  const { gameweek, squad_as_of_gameweek, strategy_id, facts, verdict, squad_facts, narrative } = strategy;
   const documents = useMemo(
-    () => ({ squad: squad_facts, strategies: { [strategy_id]: { facts, verdict } } }),
-    [squad_facts, strategy_id, facts, verdict],
+    () => ({
+      gameweek,
+      squad_as_of_gameweek,
+      squad: squad_facts,
+      strategies: { [strategy_id]: { facts, verdict } },
+    }),
+    [gameweek, squad_as_of_gameweek, squad_facts, strategy_id, facts, verdict],
   );
   const heading = useRef<HTMLHeadingElement>(null);
 

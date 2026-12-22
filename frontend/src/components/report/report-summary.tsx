@@ -11,8 +11,12 @@ interface ReportSummaryProps {
   onCheckAgain: () => void;
 }
 
-export function ReportSummary({ report: { facts, counts, narrative }, paused, onCheckAgain }: ReportSummaryProps) {
-  const documents = useMemo(() => ({ squad: facts, counts }), [facts, counts]);
+export function ReportSummary({ report, paused, onCheckAgain }: ReportSummaryProps) {
+  const { gameweek, squad_as_of_gameweek, facts, counts, narrative } = report;
+  const documents = useMemo(
+    () => ({ gameweek, squad_as_of_gameweek, squad: facts, counts }),
+    [gameweek, squad_as_of_gameweek, facts, counts],
+  );
   const heading = useRef<HTMLHeadingElement>(null);
 
   function checkAgain() {

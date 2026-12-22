@@ -245,7 +245,7 @@ export interface LeagueRun {
 }
 export interface LeagueItem extends LeagueRef {
   league_type: string;                // MiniLeague.league_type, FPL's raw value
-  ingested_gameweek: number | null;   // newest gameweek with a complete or partial league run; null if none
+  ingested_gameweek: number | null;   // newest gameweek with a complete or partial league run and stored standings; null if none
   metrics_status: "complete" | "partial" | null;   // LeagueMetrics.status for G; null when not analysed
   n_entries: number | null;           // LeagueMetrics.n_entries
   expected_entries: number | null;    // LeagueMetrics.expected_entries
