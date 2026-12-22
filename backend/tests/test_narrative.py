@@ -8,6 +8,9 @@ import asyncio
 import copy
 import json
 import logging
+import os
+import subprocess
+import sys
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -18,21 +21,32 @@ from typing import Any
 import httpx
 import httpx2
 import pytest
-from conftest import running
-from fake_claude import MODEL, THINKING, USAGE_COST, FakeClaude, failure, message, refusal
-from sqlmodel import Session
+from conftest import BACKEND, running
+from fake_claude import MODEL, THINKING, USAGE, USAGE_COST, FakeClaude, failure, message, refusal
+from sqlmodel import Session, col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from test_api_report import refresh, store_squad, stored_reports
-from test_grounding import HAALAND, good_report, load, specific
+from test_grounding import HAALAND, general, good_report, load, specific
 from test_report_facts import GW, ME, G
 
 from app.config import Settings
 from app.db import create_engine, open_session
 from app.main import create_app
-from app.models import NarrativeStatus, PlayerGameweekSnapshot, Report, StrategyResult
-from app.narrative import prompts
+from app.models import (
+    NarrativeStatus,
+    PlayerGameweekSnapshot,
+    PlayerStatus,
+    Report,
+    StrategyResult,
+)
+from app.narrative import prompts, report_summary
 from app.narrative.client import Narrator
-from app.narrative.report_summary import report_payload
+from app.narrative.grounding import validate
+from app.narrative.report_summary import (
+    narrative_block,
+    read_catalogue,
+    report_payload,
+)
 from app.report.facts import SquadFacts
 
 type Json = dict[str, Any]
@@ -459,6 +473,97 @@ async def test_a_generation_of_a_dead_process_is_restarted(app: App) -> None:
     assert (await app.generate(message(GOOD))).summary_status == NarrativeStatus.ok
 
 
+async def test_facts_that_change_during_a_generation(app: App, writer: AsyncSession) -> None:
+    """The text of one row never reaches another, and only one generation runs at a time."""
+    seen: list[tuple[str, str]] = []
+
+    async def poll() -> Json:
+        response = await app.client.get("/api/v1/report")
+        body: Json = response.json()
+        state, sentences = body["narrative"]["state"], body["narrative"]["sentences"]
+        assert response.headers.get("Retry-After") == ("5" if state == "generating" else None)
+        if sentences is not None:
+            seen.append((body["facts_hash"], sentences[0]["text"]))
+        return body
+
+    app.claude.hold.clear()
+    app.claude.replies = [message(GOOD)]
+    assert (await poll())["narrative"]["state"] == "generating"
+    await app.claude.asked.wait()
+    first = app.row()
+    await change_facts(app, writer, 411, form=Decimal("9.9"), ep_next=Decimal("9.9"))
+    second = app.row()
+    assert second.id != first.id
+    untouched = second.model_dump()
+
+    for _ in range(2):
+        body = await poll()
+        assert (body["facts_hash"], body["narrative"]["state"]) == (
+            second.facts_hash,
+            "generating",
+        )
+    assert len(app.narrator.tasks) == 1
+    assert len(app.claude.requests) == 1
+    assert app.row().model_dump() == untouched
+
+    app.claude.hold.set()
+    await app.settle()
+    first, second = stored_reports(app.session)
+    assert (first.summary_status, first.summary) == (NarrativeStatus.ok, GOOD)
+    assert first.cost_usd == Decimal(USAGE_COST)
+    assert second.model_dump() == untouched
+    assert (second.summary, second.cost_usd) == (None, None)
+
+    fresh: Json = copy.deepcopy(GOOD)
+    fresh["sentences"][0]["text"] = fresh["sentences"][0]["text"].replace("3.8", "9.9")
+    app.claude.replies = [message(fresh)]
+    assert (await poll())["narrative"]["state"] == "generating"
+    await app.settle()
+    assert (await poll())["narrative"]["state"] == "ok"
+    assert len(app.claude.requests) == 2
+    first, second = stored_reports(app.session)
+    assert (first.summary, second.summary) == (GOOD, fresh)
+    assert second.summary_carried_from is None
+    assert seen == [(second.facts_hash, fresh["sentences"][0]["text"])]
+
+
+async def test_a_dead_generation_for_earlier_facts_does_not_block(
+    app: App, writer: AsyncSession
+) -> None:
+    started_at = datetime.now(UTC) - timedelta(minutes=16)
+    app.edit(summary_status=NarrativeStatus.generating, narrative_generated_at=started_at)
+    await change_facts(app, writer, 1, form=Decimal("9.9"))
+    assert (await app.generate(message(GOOD))).summary_status == NarrativeStatus.ok
+
+
+async def test_requests_for_two_rows_of_a_gameweek_start_one_generation(
+    app: App, writer: AsyncSession, database_url: str
+) -> None:
+    """One request read its row just before a refresh stored the next."""
+    await change_facts(app, writer, 1, form=Decimal("9.9"))
+    app.claude.replies = [message(GOOD)]
+    engine = create_engine(database_url)
+
+    async def ask(row: Report) -> str:
+        async with open_session(engine) as session:
+            report = await session.get_one(Report, row.id)
+            block = await narrative_block(session, report, app.narrator, request=True)
+            return block.state
+
+    rows = stored_reports(app.session)
+    # Both requests pass the check made without a lock, then wait here.
+    app.session.exec(select(Report).order_by(col(Report.id)).with_for_update()).all()
+    async with asyncio.TaskGroup() as requests:
+        asked = [requests.create_task(ask(row)) for row in rows]
+        await asyncio.sleep(0.3)
+        assert not any(request.done() for request in asked)
+        app.session.commit()
+    await app.settle()
+    await engine.dispose()
+    assert len(app.claude.requests) == 1
+    assert "generating" in {request.result() for request in asked}
+
+
 async def test_a_generation_that_was_replaced_only_records_its_cost(app: App) -> None:
     app.claude.hold.clear()
     app.claude.replies = [message(GOOD)]
@@ -590,6 +695,93 @@ async def test_a_summary_the_new_facts_contradict_is_not_carried(
     assert (row.summary, row.summary_carried_from) == (fresh, None)
 
 
+NEWS_50 = "Ankle injury - 50% chance of playing"
+PEDRO_RUN = specific("João Pedro faces a tough run.", "/squad/flags/8")
+WITH_PEDRO_RUN: Json = copy.deepcopy(GOOD)
+WITH_PEDRO_RUN["sentences"][2] = PEDRO_RUN
+
+
+@pytest.mark.parametrize(
+    ("summary", "element_id", "columns", "still_validates"),
+    [
+        (GOOD, 504, {"chance_of_playing_next_round": 50, "news": NEWS_50}, True),
+        (GOOD, 411, {"form": Decimal("9.9")}, True),
+        (
+            WITH_PEDRO_RUN,
+            165,
+            {"status": PlayerStatus.a, "chance_of_playing_next_round": None, "news": ""},
+            False,
+        ),
+    ],
+    ids=["another-player-still-has-75", "another-fact-still-has-3.8", "pointer-is-gone"],
+)
+async def test_a_summary_citing_a_changed_fact_is_not_carried(
+    app: App,
+    writer: AsyncSession,
+    summary: Json,
+    element_id: int,
+    columns: Json,
+    still_validates: bool,
+) -> None:
+    source = await app.generate(message(summary))
+    assert source.summary == summary
+    await change_facts(app, writer, element_id, **columns)
+    payload = report_payload(SquadFacts.model_validate(app.row().facts))
+    violations = validate(summary, payload, await read_catalogue(writer), "report")
+    assert (violations == []) is still_validates  # so validating alone is not enough
+
+    row = await app.generate(refusal())
+    assert row.id != source.id
+    assert (row.summary, row.summary_carried_from) == (None, None)
+
+
+async def test_a_change_no_sentence_cites_does_not_stop_a_carry_over(
+    app: App, writer: AsyncSession
+) -> None:
+    await app.generate(message(GOOD))
+    await change_facts(app, writer, 411, selected_by_percent=Decimal("9.9"))  # cited for his form
+    assert await app.state() == ("carried", None)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        ({"x": 1}, {"x": 1, "uncited": 2}, True),
+        ({"x": 1}, {"x": 2}, False),
+        ({"x": 1}, {"x": "1"}, False),
+        ({"x": 1}, {"x": True}, False),
+        ({"x": 1}, {"x": 1.0}, False),
+        ({"x": 1}, {}, False),
+        ({}, {"x": 1}, False),
+        ({"x": {"a": 1, "b": [2]}}, {"x": {"b": [2], "a": 1}}, True),
+        ({"x": {"a": 1, "b": [2]}}, {"x": {"a": 1, "b": [2, 3]}}, False),
+        ({"x": [1, 2]}, {"x": [2, 1]}, False),
+    ],
+)
+def test_cited_facts_must_be_equal_in_type_and_value(old: Json, new: Json, expected: bool) -> None:
+    summary = {"sentences": [general("Nothing cited."), specific("Cited.", "/x")]}
+    assert report_summary.cites_unchanged_facts(summary, old, new) is expected
+
+
+async def test_a_summary_of_an_earlier_prompt_is_not_carried(
+    environment: pytest.MonkeyPatch, app: App, writer: AsyncSession
+) -> None:
+    await app.generate(message(GOOD))
+    await change_facts(app, writer, 1, form=Decimal("9.9"))
+    environment.setattr(prompts, "PROMPT_VERSION", "changed")
+    assert (await app.generate(message(GOOD))).summary_carried_from is None
+
+
+async def test_facts_of_an_earlier_shape_are_not_carried_from(
+    app: App, writer: AsyncSession
+) -> None:
+    """A row an earlier version of the app stored must not break the request."""
+    source = await app.generate(message(GOOD))
+    app.edit(facts={**source.facts, "dropped_since": 1})
+    await change_facts(app, writer, 1, form=Decimal("9.9"))
+    assert (await app.generate(message(GOOD))).summary_carried_from is None
+
+
 async def test_a_summary_of_another_gameweek_is_never_used(app: App) -> None:
     row = app.row()
     columns = row.model_dump(exclude={"id", "gameweek", "facts_hash", "summary", "summary_status"})
@@ -665,7 +857,6 @@ def logged(caplog: pytest.LogCaptureFixture) -> Json:
 
 
 async def test_the_log_line(app: App, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO)
     row = await app.generate(message(UNGROUNDED), message(GOOD))
     line = logged(caplog)
     usage = line.pop("usage")
@@ -693,8 +884,33 @@ async def test_the_log_line(app: App, caplog: pytest.LogCaptureFixture) -> None:
         "stop_reason": "end_turn",
         "recommended_model": None,
     }
-    assert "Haaland" not in caplog.text
+    # Neither the key, nor what was sent, nor what the model wrote.
     assert KEY not in caplog.text
+    assert "Haaland" not in caplog.text
+    assert app.claude.bodies()[0]["messages"][0]["content"] not in caplog.text
+    assert not [s for s in GOOD["sentences"] if s["text"] in caplog.text]
+
+
+def test_info_lines_of_the_app_are_written_under_uvicorn() -> None:
+    """Uvicorn configures only its own loggers. A process of its own, as pytest adds handlers."""
+    script = """
+import logging, uvicorn
+uvicorn.Config("app.main:app").load()
+from app.main import create_app
+create_app()
+logging.getLogger("app.narrative.client").info("one line")
+logging.getLogger("some.library").info("not ours")
+"""
+    ran = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=BACKEND,
+        env={"PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    [line] = ran.stderr.splitlines()
+    assert line.endswith("INFO app.narrative.client: one line")
 
 
 FALLBACK = {
@@ -724,7 +940,6 @@ def served_by_fallback(output: Json, model: str, *, iterations: bool = True) -> 
 async def test_every_model_of_a_fallback_is_priced(
     app: App, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO)
     bad, good = (served_by_fallback(o, "claude-opus-4-8") for o in (UNGROUNDED, GOOD))
     row = await app.generate(bad, good)
     assert row.model == "claude-opus-4-8"
@@ -739,27 +954,38 @@ async def test_every_model_of_a_fallback_is_priced(
 async def test_a_fallback_without_per_attempt_usage_is_flagged(
     app: App, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO)
     row = await app.generate(served_by_fallback(GOOD, "claude-opus-4-8", iterations=False))
     assert row.cost_usd == Decimal("0.0505")
     assert logged(caplog)["cost_flag"] == "top_level_only"
 
 
-async def test_an_unknown_model_is_estimated_at_the_requested_models_prices(
-    app: App, caplog: pytest.LogCaptureFixture
+async def test_an_unknown_model_is_costed_at_the_highest_prices(
+    environment: pytest.MonkeyPatch,
+    report: Report,
+    claude: FakeClaude,
+    session: Session,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    caplog.set_level(logging.INFO)
-    row = await app.generate(message(GOOD, model="claude-unlisted"))
+    prices = {
+        MODEL: {"input": 4, "output": 20, "cache_read": 0.2, "cache_write": 5},
+        "claude-dear-input": {"input": 10, "output": 1, "cache_read": 2, "cache_write": 1},
+    }
+    environment.setenv("DELTAXI_NARRATIVE_PRICES", json.dumps(prices))
+    usage = {**USAGE, "cache_read_input_tokens": 1_000}
+    async with started(claude, session) as app:
+        row = await app.generate(message(GOOD, model="claude-unlisted", usage=usage))
+    # (6000 x 10 + 4000 x 20 + 1500 x 5 + 1000 x 2) / 1,000,000 dollars
+    assert row.cost_usd == Decimal("0.1495")
     line = logged(caplog)
     assert (line["cost_usd"], line["cost_flag"]) == (None, "unknown_model")
-    assert line["cost_estimate_usd"] == USAGE_COST
-    assert row.cost_usd == Decimal(USAGE_COST)
+    assert line["cost_estimate_usd"] == "0.1495"
+    [warning] = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert "claude-unlisted" in warning.getMessage()
 
 
 async def test_a_refusal_logs_the_recommended_model(
     app: App, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO)
     await app.generate(refusal("bio", recommended_model="claude-opus-4-8"))
     line = logged(caplog)
     assert (line["status"], line["error"]) == ("unavailable_refused", "refusal:bio")
