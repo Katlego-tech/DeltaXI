@@ -726,13 +726,21 @@ _CHIPS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
 
 _FREE_HIT = next(chip for chip, code in _CHIPS if code == "freehit")
 _SQUAD_GAMEWEEKS = ("/squad_as_of_gameweek", "/squad_from_gameweek")
+# Before "played Free Hit" these deny it or only suppose it. A true sentence that holds one for
+# another reason is rejected too: that costs one correction, and passing a denial would be wrong.
+_NOT_ASSERTED = re.compile(
+    r"\b(?:not|cannot|never|no|neither|nor|if|unless|whether|had you|without having)\b|n't\b",
+    re.IGNORECASE,
+)
+_QUESTION = re.compile(r"\?[\"'\u201d)\]]*$")
 
 
 def _tells_of_the_free_hit(sentence: Sentence, text: str, payload: Mapping[str, Any]) -> bool:
     """Whether all that `text` says of a Free Hit is that it was played in the last gameweek.
 
     Only a Free Hit makes the two gameweeks of the squad differ, so a sentence that cites both may
-    say so, in these words, once, and without naming another gameweek.
+    say so, in these words, once, and without naming another gameweek. It must say that it was
+    played: a denial, a condition or a question holds the same words.
     """
     played_in, squad_from = (payload.get(pointer[1:]) for pointer in _SQUAD_GAMEWEEKS)
     if played_in == squad_from or not {*_SQUAD_GAMEWEEKS} <= {*sentence.fact_refs}:
@@ -740,7 +748,11 @@ def _tells_of_the_free_hit(sentence: Sentence, text: str, payload: Mapping[str, 
     named = {gameweek for _, _, gameweek in _gameweeks(text)}
     said = re.search(rf"\bplayed (?:(?:your|the|a) )?(?i:free hit) in GW{played_in}\b", text)
     return (
-        said is not None and named <= {played_in, squad_from} and len(_FREE_HIT.findall(text)) == 1
+        said is not None
+        and not _NOT_ASSERTED.search(text, 0, said.start())
+        and not _QUESTION.search(text)
+        and named <= {played_in, squad_from}
+        and len(_FREE_HIT.findall(text)) == 1
     )
 
 
