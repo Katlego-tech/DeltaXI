@@ -19,7 +19,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.cache import TtlCache
 from app.fpl_client import EntryResponse, FplClient
-from app.ingest import GameweekNotLive, RunInProgress
+from app.ingest import GameweekNotLive, RunInProgress, StandingsNotStored
 from app.ingest import leagues as leagues_module
 from app.ingest.entry import refresh_entry
 from app.ingest.leagues import discover_leagues, ingest_league, ingest_leagues
@@ -103,6 +103,44 @@ def ingest(
         return await ingest_league(db, client, redis, league, gw, **options)
 
     return run
+
+
+@pytest.fixture
+async def a_week_later(ready: None, client: FplClient, clock: FakeClock, fpl: FakeFpl) -> None:
+    """Gameweek 16 is the current one."""
+    clock.now += timedelta(days=7).total_seconds()
+    await client.get_bootstrap()
+    fpl.requests.clear()
+
+
+async def seed_standings(db: AsyncSession, gameweek: int, rows: list[dict[str, Any]]) -> None:
+    """The recorded entries with other numbers than FPL would send now."""
+    known = set(await db.exec(select(Manager.id)))
+    db.add_all(
+        Manager(
+            id=row["entry"],
+            entry_name="Before",
+            player_name="Before",
+            is_me=False,
+            updated_at=FETCHED_AT,
+        )
+        for row in rows
+        if row["entry"] not in known
+    )
+    await db.flush()
+    db.add_all(
+        LeagueEntry(
+            league_id=LEAGUE,
+            manager_id=row["entry"],
+            gameweek=gameweek,
+            rank=rank,
+            last_rank=rank + 1,
+            total=row["total"] - 100,
+            event_total=row["event_total"] + 1,
+        )
+        for rank, row in enumerate(rows, start=1)
+    )
+    await db.commit()
 
 
 async def owners(db: AsyncSession) -> set[int]:
@@ -366,6 +404,61 @@ async def test_a_substituted_squad_is_refused_before_the_gameweek_is_called_fini
     assert run.failed_entry_ids == [row["entry"] for row in substituted]
     assert await owners(db) == {ME, *(row["entry"] for row in untouched)}
     assert caplog.text.count("substituted: ") == 2
+
+
+# --- A gameweek before the current one ---
+
+
+async def dumped(db: AsyncSession, table: Any) -> list[dict[str, Any]]:
+    return sorted((row.model_dump() for row in await stored(db, table)), key=str)
+
+
+async def test_an_earlier_gameweek_keeps_its_standings_even_when_the_run_fails(
+    db: AsyncSession, a_week_later: None, ingest: Ingest, fpl: FakeFpl
+) -> None:
+    await seed_standings(db, 14, SMALL)
+    before = await dumped(db, LeagueEntry), await dumped(db, Manager)
+    fpl.queue = [*statuses([404] * 5)]
+    run = await ingest(gw=14)
+    assert (run.status, run.gameweek, run.request_count) == (RunStatus.failed, 14, 5)
+    assert fpl.paths == [picks_path(row, 14) for row in SMALL[1:]]  # no standings request
+    assert run.failed_entry_ids == [row["entry"] for row in SMALL[1:]]
+    assert (await dumped(db, LeagueEntry), await dumped(db, Manager)) == before
+
+
+async def test_an_earlier_gameweek_is_completed_from_its_stored_standings(
+    db: AsyncSession, a_week_later: None, ingest: Ingest, fpl: FakeFpl, redis: Redis
+) -> None:
+    await seed_standings(db, G, SMALL)
+    before = await dumped(db, LeagueEntry), await dumped(db, Manager)
+    run = await ingest()
+    assert (run.status, run.failed_entry_ids) == (RunStatus.complete, [])
+    assert fpl.paths == [picks_path(row) for row in SMALL[1:]]
+    assert await owners(db) == {row["entry"] for row in SMALL}
+    assert (await dumped(db, LeagueEntry), await dumped(db, Manager)) == before
+    metrics = await read_snapshot(redis, LEAGUE, G)
+    assert metrics is not None and metrics.n_entries == 6
+
+
+async def test_an_earlier_gameweek_without_standings_is_refused(
+    db: AsyncSession, a_week_later: None, ingest: Ingest, fpl: FakeFpl
+) -> None:
+    await seed_standings(db, G, SMALL)  # those of another gameweek do not help
+    with pytest.raises(StandingsNotStored, match="no standings stored for GW14; standings cannot"):
+        await ingest(gw=14)
+    assert fpl.requests == []
+    assert await league_runs(db) == []
+    assert await count(db, LeagueEntry) == 6
+
+
+async def test_the_current_gameweek_takes_its_standings_from_fpl(
+    db: AsyncSession, a_week_later: None, ingest: Ingest, fpl: FakeFpl
+) -> None:
+    await seed_standings(db, G, SMALL)
+    fpl.queue = [standings([MINE])]
+    assert (await ingest(gw=G + 1)).status == RunStatus.complete
+    assert fpl.paths == [f"leagues-classic/{LEAGUE}/standings/?page_standings=1"]
+    assert await count(db, LeagueEntry) == 6 + 1
 
 
 # --- Failures ---
@@ -647,3 +740,42 @@ async def test_a_gameweek_that_is_not_live_is_explained(
 ) -> None:
     assert await command(["ingest-leagues", "--gw", "16"]) == 1
     assert "gameweek 16 is not live" in capsys.readouterr().err
+
+
+async def test_an_earlier_gameweek_without_standings_is_explained(
+    db: AsyncSession,
+    a_week_later: None,
+    command: Callable[..., Any],
+    fpl: FakeFpl,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await seed_standings(db, G, SMALL)
+    leagues = await dumped(db, MiniLeague)
+    # None of any league, and none of the league asked for.
+    for options in (["--gw", "14"], ["--gw", "15", "--league", str(FIRST)]):
+        assert await command(["ingest-leagues", *options]) == 1
+        printed = capsys.readouterr()
+        assert printed.out == ""
+        assert f"no standings stored for GW{options[1]}" in printed.err
+    assert fpl.requests == []
+    assert await league_runs(db) == []
+    assert await dumped(db, MiniLeague) == leagues
+
+
+async def test_a_league_without_the_earlier_standings_does_not_stop_the_others(
+    db: AsyncSession,
+    a_week_later: None,
+    command: Callable[..., Any],
+    fpl: FakeFpl,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await seed_standings(db, G, [MINE])
+    keep = {FIRST, LEAGUE}
+    classic = [league for league in ENTRY["leagues"]["classic"] if league["id"] in keep]
+    fpl.queue = [ok({**ENTRY, "leagues": {"classic": classic}})]
+    assert await command(["ingest-leagues", "--gw", "15"]) == 1
+    printed = capsys.readouterr()
+    assert f"league {LEAGUE} run for gameweek 15: complete, 0 FPL requests" in printed.out
+    assert f"league {FIRST}: no standings stored for GW15" in printed.err
+    assert [run.target_id for run in await league_runs(db)] == [LEAGUE]
+    assert fpl.paths == ["entry/1/"]
