@@ -22,7 +22,7 @@ const FIGURE = "col-span-3";
 
 export function CaptaincyFacts(props: FactsProps<Facts>) {
   const { facts, at } = props;
-  const { options, options_count, captain, gameweek, squad_as_of_gameweek } = facts;
+  const { options, options_count, captain, gameweek, squad_from_gameweek } = facts;
   if (options.length === 0) {
     return (
       <Section title="Your captain options">
@@ -69,7 +69,7 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
       {!captain.eligible && (
         <p className="mb-3">
           <Fact at={`${at}/captain/web_name`}>{captain.web_name}</Fact>, your{" "}
-          <Fact at={`${at}/squad_as_of_gameweek`}>GW{squad_as_of_gameweek}</Fact> captain, is{" "}
+          <Fact at={`${at}/squad_from_gameweek`}>GW{squad_from_gameweek}</Fact> captain, is{" "}
           <Fact at={`${at}/captain/eligible`}>not an option</Fact>:{" "}
           <Fact at={`${at}/captain/ineligible_reason`}>{reasonOf(captain.ineligible_reason, gameweek)}</Fact>.
         </p>

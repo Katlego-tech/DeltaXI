@@ -113,6 +113,7 @@ export interface SquadFacts {
   manager_id: number;
   gameweek: number;                     // G+1, the report gameweek
   squad_as_of_gameweek: number;         // G
+  squad_from_gameweek: number;          // S: G, or the gameweek before a Free Hit played in G
   bank: number;                         // tenths of £m
   squad_value: number;                  // tenths of £m
   overall_rank: number | null;
@@ -228,6 +229,7 @@ export interface ReportResponse extends Envelope {
   generated_at: ISODateTime;          // Report.generated_at: when the facts were built
   gameweek: number;                   // SquadFacts.gameweek
   squad_as_of_gameweek: number;       // SquadFacts.squad_as_of_gameweek
+  squad_from_gameweek: number;        // SquadFacts.squad_from_gameweek
   facts_hash: string;                 // Report.facts_hash, sha256 hex (report.md §6.4)
   facts: SquadFacts;                  // §4, report.md §3.1 verbatim
   counts: ReportCounts;               // narrative.md §6.3, copied verbatim, so every /counts/... ref resolves here
@@ -339,6 +341,7 @@ export interface PlayerResponse extends Envelope {
   generated_at: ISODateTime;          // PlayerGameweekSnapshot.captured_at
   gameweek: number;                   // snapshot gameweek
   squad_as_of_gameweek: number;       // G, or the last ingested squad's gameweek while the new one is awaited
+  squad_from_gameweek: number;        // S, the gameweek in_my_squad and squad_facts are about
   player: PlayerProfile;
   in_my_squad: boolean;
   squad_facts: PlayerFacts | null;    // null when not in my squad, and also when no stored report has them
@@ -371,11 +374,17 @@ export interface StrategyListResponse extends Envelope {
   generated_at: ISODateTime;          // the oldest item generated_at
   gameweek: number;                   // G+1
   squad_as_of_gameweek: number;       // G
+  squad_from_gameweek: number;        // S
   leagues: LeaguesSummary;
   strategies: StrategyListItem[];     // registry order; minileague: one per ingested league, or one without a league
 }
 
-interface FactsOf<Id extends StrategyId> { strategy_id: Id; gameweek: number; squad_as_of_gameweek: number }
+interface FactsOf<Id extends StrategyId> {
+  strategy_id: Id;
+  gameweek: number;
+  squad_as_of_gameweek: number;
+  squad_from_gameweek: number;
+}
 type LeagueStatus = "complete" | "partial";
 
 export interface TemplatePlayer extends PlayerLabel {
@@ -492,6 +501,7 @@ export interface StrategyDetailResponse extends Envelope {
   generated_at: ISODateTime;          // StrategyResult.generated_at
   gameweek: number;                   // G+1
   squad_as_of_gameweek: number;       // G
+  squad_from_gameweek: number;        // S
   strategy_id: StrategyId;
   title: string;
   league: LeagueRef | null;           // minileague only

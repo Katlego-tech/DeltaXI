@@ -48,11 +48,11 @@ export function PlayerScreen({ elementId, from }: PlayerScreenProps) {
 }
 
 function Head(response: PlayerResponse) {
-  const { player, generated_at, squad_as_of_gameweek } = response;
+  const { player, generated_at, squad_from_gameweek } = response;
   return (
     <PageHead title={`${player.first_name} ${player.second_name}`} stamp={`Player data from ${timestamp(generated_at)}`}>
       <p className="mt-1 text-muted-foreground">
-        {`${player.team_name}, ${POSITIONS[player.position]}. ${placeOf(response)} at the GW${squad_as_of_gameweek} deadline.`}
+        {`${player.team_name}, ${POSITIONS[player.position]}. ${placeOf(response)} at the GW${squad_from_gameweek} deadline.`}
       </p>
     </PageHead>
   );

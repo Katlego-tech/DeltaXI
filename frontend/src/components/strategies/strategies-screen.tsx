@@ -24,12 +24,12 @@ export function StrategiesScreen() {
       </>
     );
   }
-  const { gameweek, squad_as_of_gameweek, generated_at, stale, partial, leagues, strategies } = data;
+  const { gameweek, squad_as_of_gameweek, squad_from_gameweek, generated_at, stale, partial, leagues, strategies } = data;
   return (
     <>
       <DataBanners stale={stale} partial={partial} gameweek={squad_as_of_gameweek} leagues={leagues.leagues} />
       <PageHead title={`Strategies for gameweek ${gameweek}`} stamp={`Checked ${timestamp(generated_at)}`}>
-        <SquadAsOf gameweek={squad_as_of_gameweek} />
+        <SquadAsOf gameweek={squad_as_of_gameweek} from={squad_from_gameweek} />
       </PageHead>
       <div className={SPLIT}>
         <StrategyList strategies={strategies} leagues={leagues.leagues} />

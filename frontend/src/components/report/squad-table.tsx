@@ -58,7 +58,7 @@ export const SquadTable = memo(function SquadTable({ facts, gw = null }: SquadTa
           className="block w-full desk:table desk:min-w-[1320px] desk:table-fixed"
         >
           <caption className="sr-only">
-            {facts ? `Your squad as of the GW${facts.squad_as_of_gameweek} deadline` : "Your squad"}
+            {facts ? `Your squad as of the GW${facts.squad_from_gameweek} deadline` : "Your squad"}
           </caption>
           <colgroup className="hidden desk:table-column-group">
             {WIDTHS.map((width, i) => (

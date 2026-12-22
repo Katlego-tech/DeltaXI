@@ -12,14 +12,38 @@ export function PageHead({ title, stamp, children }: { title: ReactNode; stamp?:
   );
 }
 
-/** `at` are the pointers of the gameweek, on a screen whose text can cite it. */
-export function SquadAsOf({ gameweek, at }: { gameweek: number; at?: string }) {
+interface SquadAsOfProps {
+  /** The last gameweek, and the one the squad is from: an earlier one after a Free Hit. */
+  gameweek: number;
+  from: number;
+  /** Where the text beside it can cite the two from: the paths of the objects that hold them. */
+  cited?: string[];
+}
+
+export function SquadAsOf({ gameweek, from, cited = [] }: SquadAsOfProps) {
+  const at = (field: string) => cited.map((path) => `${path}/${field}`);
+  const asOf = at("squad_as_of_gameweek");
+  const squadFrom = at("squad_from_gameweek");
+  if (from === gameweek) {
+    return (
+      <p className="mt-1 text-muted-foreground">
+        Squad as of the <Gameweek at={[...asOf, ...squadFrom]}>{gameweek}</Gameweek> deadline. Transfers since then are not
+        visible to DeltaXI.
+      </p>
+    );
+  }
   return (
     <p className="mt-1 text-muted-foreground">
-      Squad as of the <span data-fact={at}>GW{gameweek}</span> deadline. Transfers since then are not visible to DeltaXI.
+      You played Free Hit in <Gameweek at={asOf}>{gameweek}</Gameweek>, so this is your{" "}
+      <Gameweek at={squadFrom}>{from}</Gameweek> squad, which FPL has given back to you. Transfers since the GW{gameweek}{" "}
+      deadline are not visible to DeltaXI.
     </p>
   );
 }
+
+const Gameweek = ({ at, children }: { at: string[]; children: number }) => (
+  <span data-fact={at.join(" ") || undefined}>GW{children}</span>
+);
 
 export function PageHeadSkeleton({ label }: { label: string }) {
   return (

@@ -12,10 +12,10 @@ interface ReportSummaryProps {
 }
 
 export function ReportSummary({ report, paused, onCheckAgain }: ReportSummaryProps) {
-  const { gameweek, squad_as_of_gameweek, facts, counts, narrative } = report;
+  const { gameweek, squad_as_of_gameweek, squad_from_gameweek, facts, counts, narrative } = report;
   const documents = useMemo(
-    () => ({ gameweek, squad_as_of_gameweek, squad: facts, counts }),
-    [gameweek, squad_as_of_gameweek, facts, counts],
+    () => ({ gameweek, squad_as_of_gameweek, squad_from_gameweek, squad: facts, counts }),
+    [gameweek, squad_as_of_gameweek, squad_from_gameweek, facts, counts],
   );
   const heading = useRef<HTMLHeadingElement>(null);
 

@@ -24,7 +24,7 @@ export function ReportScreen({ gw }: { gw: string | null }) {
   } = useNarrated(["report", gw], (signal) => getReport(gw, signal));
 
   if (report) {
-    const { facts, counts, squad_as_of_gameweek } = report;
+    const { facts, counts, squad_as_of_gameweek, squad_from_gameweek } = report;
     return (
       <>
         <DataBanners stale={report.stale} partial={report.partial} gameweek={squad_as_of_gameweek} />
@@ -36,7 +36,7 @@ export function ReportScreen({ gw }: { gw: string | null }) {
           }
           stamp={`Facts built ${timestamp(report.generated_at)}`}
         >
-          <SquadAsOf gameweek={squad_as_of_gameweek} at="/squad_as_of_gameweek /squad/squad_as_of_gameweek" />
+          <SquadAsOf gameweek={squad_as_of_gameweek} from={squad_from_gameweek} cited={["", "/squad"]} />
         </PageHead>
         <Brief>
           <ReportSummary report={report} paused={paused} onCheckAgain={checkAgain} />

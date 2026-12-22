@@ -47,7 +47,7 @@ export function StrategyScreen({ id, leagueId }: StrategyScreenProps) {
       </>
     );
   }
-  const { title, gameweek, squad_as_of_gameweek, league, stale } = data;
+  const { title, gameweek, squad_as_of_gameweek, squad_from_gameweek, league, stale } = data;
   const at = `/strategies/${data.strategy_id}/facts`;
   return (
     <>
@@ -67,10 +67,7 @@ export function StrategyScreen({ id, leagueId }: StrategyScreenProps) {
         }
         stamp={`Checked ${timestamp(data.generated_at)}`}
       >
-        <SquadAsOf
-          gameweek={squad_as_of_gameweek}
-          at={`/squad_as_of_gameweek ${at}/squad_as_of_gameweek /squad/squad_as_of_gameweek`}
-        />
+        <SquadAsOf gameweek={squad_as_of_gameweek} from={squad_from_gameweek} cited={["", at, "/squad"]} />
       </PageHead>
       <VerdictLine verdict={data.verdict} />
       <div className={SPLIT}>
