@@ -49,8 +49,13 @@ describe("the head", () => {
 
   it("explains the lines", async () => {
     await showSquads();
-    for (const words of ["Same multiplier", "Yours counts for more", "Theirs counts for more"]) {
-      expect(screen.getByText(words)).toBeInTheDocument();
+    const key = [
+      ["Same multiplier", "stroke-neutral-mark"],
+      ["Yours counts for more", "stroke-mine"],
+      ["Theirs counts for more", "stroke-against"],
+    ] as const;
+    for (const [words, stroke] of key) {
+      expect(screen.getByText(words).querySelector("path")).toHaveClass(stroke);
     }
   });
 });
@@ -125,6 +130,10 @@ describe("the squads", () => {
     expect(tagged(theirs(), "Only them")).toEqual(["P16", "P17", "P19"]);
     expect(tagged(mine(), "Only them")).toEqual([]);
     expect(tagged(theirs(), "Only you")).toEqual([]);
+    for (const tag of within(mine()).getAllByText("Only you")) expect(tag).toHaveClass("bg-mine-soft", "text-mine");
+    for (const tag of within(theirs()).getAllByText("Only them")) {
+      expect(tag).toHaveClass("bg-against-soft", "text-against-ink");
+    }
   });
 
   it("says in a row's name what its line shows", async () => {
