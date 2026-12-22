@@ -17,7 +17,7 @@ export function TeamFacts({ facts }: { facts?: SquadFacts }) {
     <Section title="Your team">
       <dl>
         <Row label="In the bank" at="bank" value={facts && money(facts.bank)} />
-        <Row label="Squad value" at="squad_value" value={facts && money(facts.squad_value)} />
+        <Row label="Team value" note="bank included" at="squad_value" value={facts && money(facts.squad_value)} />
         <Row label="Overall rank" at="overall_rank" value={facts && integer(facts.overall_rank)} />
         <Row label="Chips left" at="chips_available" value={facts && chips(facts.chips_available)} />
       </dl>
@@ -36,10 +36,20 @@ const chips = (left: ChipName[]) =>
     </ul>
   );
 
-function Row({ label, at, value }: { label: string; at: string; value: ReactNode | undefined }) {
+interface RowProps {
+  label: string;
+  note?: string;
+  at: string;
+  value: ReactNode | undefined;
+}
+
+function Row({ label, note, at, value }: RowProps) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-[5px]">
-      <dt className="text-muted-foreground">{label}</dt>
+      <dt className="text-muted-foreground">
+        {label}
+        {note && <span className="text-small"> {note}</span>}
+      </dt>
       <dd className="text-right font-semibold">
         {value === undefined ? <Skeleton className="w-16" /> : <div data-fact={`/squad/${at}`}>{value}</div>}
       </dd>

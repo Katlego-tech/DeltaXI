@@ -161,6 +161,7 @@ describe("a summary being written", () => {
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(
       screen.getByRole("button", { name: "Check again" }),
     );
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Summary" }));
     expect(await within(summary()).findByText(sentences[0]!.text)).toBeVisible();
     expect(fetchMock).toHaveBeenCalledTimes(62);
   });

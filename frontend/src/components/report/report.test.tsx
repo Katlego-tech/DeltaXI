@@ -1,6 +1,6 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FixtureFact, ReportResponse, StaleInfo } from "@/lib/api";
 import { apiError, mockApi, renderWithQueries } from "@/test/render";
 import { fact, reportExample, showReport, withPlayer } from "@/test/report";
@@ -242,6 +242,7 @@ describe("the team", () => {
     await showReport();
     expect(fact("/squad/bank")).toHaveTextContent("£0.5m");
     expect(fact("/squad/squad_value")).toHaveTextContent("£100.0m");
+    expect(screen.getByText("Team value")).toHaveTextContent("Team value bank included");
     expect(fact("/squad/overall_rank")).toHaveTextContent("100,000");
     expect(within(fact("/squad/chips_available")).getAllByRole("listitem").map((chip) => chip.textContent)).toEqual([
       "Wildcard",
@@ -260,6 +261,8 @@ describe("the team", () => {
 });
 
 describe("the state of the data", () => {
+  afterEach(() => vi.useRealTimers());
+
   // The values of api.md §5.3; `last_error` is set only where the contract sets it.
   const stale = (reason: StaleInfo["reason"], last_error: string | null = null): ReportResponse => ({
     ...reportExample,
@@ -304,6 +307,24 @@ describe("the state of the data", () => {
     renderWithQueries(<ReportScreen gw={null} />);
     expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("asks again after Retry-After while the report is being built, and not before", async () => {
+    vi.useFakeTimers();
+    const replies: Parameters<typeof mockApi>[0] = {
+      "/report": { status: 503, body: apiError("data_not_ready"), headers: { "Retry-After": "10" } },
+    };
+    const fetchMock = mockApi(replies);
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    renderWithQueries(<ReportScreen gw={null} />);
+    await wait(100);
+    expect(screen.getByRole("heading", { level: 1, name: "Your report is being built" })).toBeVisible();
+    replies["/report"] = { body: reportExample };
+    await wait(9_800);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await wait(300);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("heading", { level: 1, name: "Gameweek 13 report" })).toBeVisible();
   });
 
   it("offers another try when the API does not answer", async () => {
