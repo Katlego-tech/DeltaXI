@@ -212,8 +212,18 @@ class Pick(FplModel):
     is_vice_captain: bool
 
 
+class AutomaticSub(FplModel):
+    entry: int
+    element_in: int
+    element_out: int
+    event: int
+
+
 class EntryPicksResponse(FplModel):
+    """Once the gameweek has finished, `picks` is the lineup after `automatic_subs`."""
+
     picks: Annotated[list[Pick], Field(min_length=15, max_length=15)]
+    automatic_subs: list[AutomaticSub]
     entry_history: EntryGameweek
     active_chip: str | None
 

@@ -47,7 +47,8 @@ async def run_command(argv: Sequence[str] | None = None) -> int:
         print(error, file=sys.stderr)
         return 1
     except DATABASE_UNREACHABLE as error:
-        print(f"the database cannot be reached: {error}", file=sys.stderr)
+        # The driver's own message: SQLAlchemy's adds the statement and the values it was writing.
+        print(f"the database cannot be reached: {error.orig}", file=sys.stderr)
         return 1
     finally:
         await engine.dispose()

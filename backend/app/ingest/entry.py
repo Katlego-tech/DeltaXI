@@ -14,10 +14,12 @@ from app.fpl_client import (
     EntryResponse,
     FplClient,
     FplNotFound,
+    Pick,
     TransferRecord,
 )
 from app.ingest import UNKNOWN_ENTRY_ERROR, GameweekNotLive
 from app.ingest.leagues import store_leagues
+from app.ingest.lineup import deadline_lineup
 from app.ingest.reference import current_event
 from app.ingest.runs import RunFailed, create_run, execute_run, known_values, utc_now
 from app.models import (
@@ -61,6 +63,7 @@ async def refresh_entry(
             raise RunFailed(f"{UNKNOWN_ENTRY_ERROR} {entry_id}") from error
         history = await client.get_entry_history(entry_id)
         picks: EntryPicksResponse | None = None
+        lineup: list[Pick] = []
         transfers: list[TransferRecord] = []
         if not has_squad:
             try:
@@ -69,7 +72,8 @@ async def refresh_entry(
                 reason = f"picks for gameweek {gameweek} are not yet available from FPL"
                 raise RunFailed(reason) from error
             transfers = await client.get_entry_transfers(entry_id)
-            await _require_players(session, picks)
+            lineup = deadline_lineup(picks)
+            await _require_players(session, lineup)
 
         await _store_manager(session, entry, now())
         with known_values():
@@ -77,8 +81,8 @@ async def refresh_entry(
             chips = _chip_rows(entry_id, history)
         await upsert(session, gameweeks)
         await upsert(session, chips)
-        if picks is not None:
-            await _store_picks(session, entry_id, gameweek, picks)
+        if lineup:
+            await _store_picks(session, entry_id, gameweek, lineup)
         await upsert(session, [_transfer_row(transfer) for transfer in transfers])
         await store_leagues(session, entry, size_cap=size_cap, now=now())
 
@@ -104,9 +108,9 @@ async def _has_squad(session: AsyncSession, entry_id: int, gameweek: int) -> boo
     return (await session.exec(pick.limit(1))).first() is not None
 
 
-async def _require_players(session: AsyncSession, picks: EntryPicksResponse) -> None:
+async def _require_players(session: AsyncSession, picks: list[Pick]) -> None:
     """The picks refer to stored players, and a new signing may not be among them yet."""
-    elements = {pick.element for pick in picks.picks}
+    elements = {pick.element for pick in picks}
     stored = set(await session.exec(select(Player.id).where(col(Player.id).in_(elements))))
     if missing := sorted(elements - stored):
         raise RunFailed(f"players {missing} are not stored: run refresh-reference first")
@@ -128,10 +132,10 @@ async def _store_manager(session: AsyncSession, entry: EntryResponse, now: datet
 
 
 async def _store_picks(
-    session: AsyncSession, entry_id: int, gameweek: int, response: EntryPicksResponse
+    session: AsyncSession, entry_id: int, gameweek: int, picks: list[Pick]
 ) -> None:
-    """Make the stored picks of this gameweek exactly the ones FPL sent."""
-    elements = [pick.element for pick in response.picks]
+    """Make the stored picks of this gameweek exactly these."""
+    elements = [pick.element for pick in picks]
     await session.exec(
         delete(GameweekPick).where(
             col(GameweekPick.manager_id) == entry_id,
@@ -149,7 +153,7 @@ async def _store_picks(
             is_captain=pick.is_captain,
             is_vice_captain=pick.is_vice_captain,
         )
-        for pick in response.picks
+        for pick in picks
     ]
     await upsert(session, rows)
 
