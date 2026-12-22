@@ -14,6 +14,8 @@ import httpx
 import pytest
 from conftest import silent_server
 from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
 
 from app import cache as cache_module
 from app import fpl_client as client_module
@@ -489,7 +491,7 @@ async def test_without_redis_the_copy_in_memory_lasts_12_hours(
 ) -> None:
     caplog.set_level(logging.WARNING, logger="app.cache")
     async with (
-        Redis(host="127.0.0.1", port=closed_port) as unreachable,
+        Redis(host="127.0.0.1", port=closed_port, retry=Retry(NoBackoff(), 0)) as unreachable,
         make_client(fpl, unreachable) as client,
     ):
         first = await client.get_bootstrap()
@@ -529,8 +531,10 @@ class SwitchableRedis(Redis):
 
 @pytest.fixture
 async def switchable(redis: Redis, redis_url: str) -> AsyncIterator[SwitchableRedis]:
-    async with SwitchableRedis.from_url(redis_url) as switchable:
-        yield switchable
+    switchable = SwitchableRedis.from_url(redis_url)
+    assert isinstance(switchable, SwitchableRedis)
+    yield switchable
+    await switchable.aclose()
 
 
 async def test_the_copy_in_memory_is_warm_when_redis_drops(
