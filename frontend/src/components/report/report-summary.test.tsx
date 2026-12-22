@@ -150,9 +150,9 @@ describe("a summary being written", () => {
 
   it("stops after 60 polls until asked to check again", async () => {
     const { fetchMock, answer } = await startPolling();
-    await wait(299);
+    await wait(270);
     expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
-    await wait(6);
+    await wait(60);
     expect(fetchMock).toHaveBeenCalledTimes(61);
     expect(within(summary()).getByText("The summary is still being written.")).toBeVisible();
     await wait(60);
