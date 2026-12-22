@@ -62,9 +62,26 @@ describe("the league list", () => {
   it("keeps the figures of an analysed league whose newest run failed, and says that it did", async () => {
     openLeagues({ body: withLeague({ last_run: failedRun(11) }) });
     await loaded();
-    expect(row("Invented league 900")).toHaveTextContent(/Complete\s*4 of 4 entries, GW12\s*The GW11 analysis failed$/);
+    expect(row("Invented league 900")).toHaveTextContent(/Complete\s*4 of 4 entries, GW12\s*The GW11 analysis failed\s*HTTP 503$/);
     expect(screen.getByText("The GW11 analysis failed")).toHaveClass("text-notice");
     expect(screen.getByRole("link", { name: "Invented league 900" })).toBeVisible();
+  });
+
+  it.each([
+    ["without an analysis", { analysed: false, metrics_status: null, n_entries: null, expected_entries: null }],
+    ["beside the last good analysis", {}],
+  ])("shows why the newest run failed exactly as the API says it, %s", async (_, change) => {
+    const error = "HTTP 503 from <b>FPL</b> for leagues-classic/900/standings/: try later";
+    openLeagues({ body: withLeague({ ...change, last_run: { ...failedRun(11), error } }) });
+    await loaded();
+    expect(screen.getByText(error)).toHaveClass("text-muted-foreground");
+    expect(row("Invented league 900").querySelector("b")).toBeNull();
+  });
+
+  it("adds nothing under a failure without a reason", async () => {
+    openLeagues({ body: withLeague({ last_run: { ...failedRun(11), error: null } }) });
+    await loaded();
+    expect(row("Invented league 900")).toHaveTextContent(/The GW11 analysis failed$/);
   });
 
   it("says nothing of a failure when the newest run succeeded", async () => {
