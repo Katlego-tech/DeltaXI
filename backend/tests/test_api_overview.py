@@ -27,8 +27,9 @@ from league_example import (
     store_full_size_league,
 )
 from redis.asyncio import Redis
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import create_async_engine
-from sqlmodel import Session
+from sqlmodel import Session, col
 from sqlmodel.ext.asyncio.session import AsyncSession
 from test_health import silent_server
 from test_metrics import LEAGUE, ME, example_picks
@@ -36,7 +37,7 @@ from test_metrics import LEAGUE, ME, example_picks
 from app.api.leagues import LeagueOverviewResponse
 from app.main import create_app
 from app.metrics import LeagueMetrics, league_metrics
-from app.models import LeagueEligibility, RunStatus
+from app.models import GameweekPick, LeagueEligibility, RunStatus
 from app.snapshots import read_snapshot, rebuild_league_snapshots
 
 OVERVIEW = f"/leagues/{LEAGUE_ID}/overview"
@@ -394,6 +395,29 @@ async def test_a_league_without_usable_picks_gets_no_snapshot(
     add_picks(session, {"102": LEAGUE["picks"]["102"]})
     await rebuild(reader, redis, [102])
     assert await redis.keys("metrics:*") == []
+
+
+async def test_one_corrupt_league_does_not_stop_the_others_and_loses_its_snapshot(
+    session: Session, reader: AsyncSession, redis: Redis, caplog: pytest.LogCaptureFixture
+) -> None:
+    store_example(session)
+    members = [row for row in LEAGUE["standings"] if row["manager_id"] in (ME, 102)]
+    add_mini_league(session, 899)
+    add_standings(session, members, league_id=899)
+    await rebuild(reader, redis, [102])
+    # A squad of 14: league 900 has it, league 899 does not.
+    session.execute(
+        delete(GameweekPick).where(
+            col(GameweekPick.manager_id) == 103, col(GameweekPick.position) == 15
+        )
+    )
+    session.commit()
+    later = RUN_FINISHED + timedelta(hours=1)
+    await rebuild(reader, redis, [102], later)
+    assert await redis.keys("metrics:*") == [b"metrics:899:12"]
+    snapshot = await read_snapshot(redis, 899, GAMEWEEK)
+    assert snapshot is not None and snapshot.computed_at == later
+    assert "league 900" in caplog.text
 
 
 async def test_a_failed_write_removes_the_old_snapshot(

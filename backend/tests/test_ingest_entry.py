@@ -455,25 +455,6 @@ async def test_a_second_run_at_the_same_time_is_refused(
 # --- The command line ---
 
 
-@pytest.fixture
-def command(
-    environment: pytest.MonkeyPatch, redis: Redis, fpl: FakeFpl, clock: FakeClock
-) -> Callable[..., Any]:
-    def client(cache: TtlCache) -> FplClient:
-        return FplClient(
-            cache,
-            transport=httpx.MockTransport(fpl.handle),
-            monotonic=clock.monotonic,
-            sleep=clock.sleep,
-            now=clock.utc_now,
-        )
-
-    environment.setattr(cli, "FplClient", client)
-    environment.setattr(cli, "utc_now", clock.utc_now)
-    environment.setenv("DELTAXI_ENTRY_ID", str(ME))
-    return cli.run_command
-
-
 async def test_the_commands_store_the_squad(
     db: AsyncSession, command: Callable[..., Any], fpl: FakeFpl, capsys: pytest.CaptureFixture[str]
 ) -> None:
