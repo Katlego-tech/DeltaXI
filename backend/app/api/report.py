@@ -72,7 +72,7 @@ async def get_report(
         entry = await read_entry_history(session, me)
         squad = entry.last_complete
         if current == 0 or me is None or squad is None or squad.gameweek is None:
-            raise await _no_squad_yet(session, entry, current, now)
+            raise await no_squad_yet(session, entry, current, now)
         if gw is None and current == LAST_GAMEWEEK:
             message = "the last gameweek has begun, so there is no next one to report on"
             raise ApiError("season_complete", 404, message, {"gameweek": LAST_GAMEWEEK})
@@ -113,7 +113,7 @@ async def get_report(
         )
 
 
-async def _no_squad_yet(
+async def no_squad_yet(
     session: AsyncSession, entry: RunHistory, current: int, now: datetime
 ) -> ApiError:
     last_error = entry.newest.error if entry.newest else None

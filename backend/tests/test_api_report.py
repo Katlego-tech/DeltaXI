@@ -85,7 +85,9 @@ async def writer(environment: pytest.MonkeyPatch, database_url: str) -> AsyncIte
     await engine.dispose()
 
 
-def store_squad(session: Session, now: datetime, *, passed: int = G) -> None:
+def store_squad(
+    session: Session, now: datetime, *, passed: int = G, reference_age: timedelta = HOUR
+) -> None:
     """The worked squad, fetched in the last hours, with `passed` deadlines behind us."""
     rows = worked_rows()
     for snapshot in rows.snapshots.values():
@@ -94,7 +96,7 @@ def store_squad(session: Session, now: datetime, *, passed: int = G) -> None:
         fixture.updated_at = now - HOUR
     store(session, replace(rows, picks_fetched_at=now - 3 * HOUR))
     set_deadlines(session, now, passed)
-    add_run(session, now - HOUR, kind=RunKind.reference, target_id=None)
+    add_run(session, now - reference_age, kind=RunKind.reference, target_id=None)
 
 
 def set_deadlines(session: Session, now: datetime, passed: int) -> None:

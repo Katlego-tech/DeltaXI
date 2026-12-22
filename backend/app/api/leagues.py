@@ -94,7 +94,7 @@ class DifferentialsResponse(Envelope):
     rows: list[DifferentialRowOut]
 
 
-def _skip_reason(league: MiniLeague, size_cap: int) -> str | None:
+def skip_reason_of(league: MiniLeague, size_cap: int) -> str | None:
     match league.eligibility:
         case LeagueEligibility.eligible:
             return None
@@ -110,7 +110,7 @@ async def _read_analysed_league(session: AsyncSession, league_id: int, size_cap:
     if league is None:
         message = f"league {league_id} is not one of yours"
         raise ApiError("league_not_found", 404, message, {"league_id": league_id})
-    skip_reason = _skip_reason(league, size_cap)
+    skip_reason = skip_reason_of(league, size_cap)
     if skip_reason is not None:
         details = {
             "league_id": league_id,

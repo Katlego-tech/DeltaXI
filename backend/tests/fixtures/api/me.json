@@ -1,0 +1,36 @@
+{
+  "gameweek": 12, "generated_at": "2026-11-29T19:49:30Z", "status": "complete", "partial": null, "stale": null,
+  "squad_as_of_gameweek": 12, "next_gameweek": 13, "next_deadline_time": "2026-12-01T18:30:00Z",
+  "entry": {
+    "manager_id": 1, "entry_name": "Synthetic entry", "player_name": "Synthetic manager",
+    "points": 54, "total_points": 640, "rank": null, "overall_rank": 100000,
+    "bank": 5, "squad_value": 1000, "event_transfers": 1, "event_transfers_cost": 0, "points_on_bench": 3, "active_chip": null
+  },
+  "picks": [
+    {"element_id": 1, "web_name": "Raya", "first_name": "David", "second_name": "Raya Martín", "team_id": 1, "team_short_name": "ARS", "team_name": "Arsenal", "position": "GKP", "squad_slot": 1, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "now_cost": 62, "status": "a", "chance_of_playing_next_round": 100, "news": ""},
+    {"element_id": 115, "web_name": "De Cuyper", "first_name": "Maxim", "second_name": "De Cuyper", "team_id": 5, "team_short_name": "BHA", "team_name": "Brighton", "position": "DEF", "squad_slot": 2, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "now_cost": 56, "status": "a", "chance_of_playing_next_round": null, "news": ""},
+    {"element_id": 502, "web_name": "Robertson", "first_name": "Andrew", "second_name": "Robertson", "team_id": 19, "team_short_name": "TOT", "team_name": "Spurs", "position": "DEF", "squad_slot": 3, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "now_cost": 43, "status": "a", "chance_of_playing_next_round": 100, "news": ""},
+    {"element_id": 230, "web_name": "Branthwaite", "first_name": "Jarrad", "second_name": "Branthwaite", "team_id": 9, "team_short_name": "EVE", "team_name": "Everton", "position": "DEF", "squad_slot": 4, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "now_cost": 55, "status": "a", "chance_of_playing_next_round": 100, "news": ""},
+    {"element_id": 504, "web_name": "Vuskovic", "first_name": "Luka", "second_name": "Vušković", "team_id": 5, "team_short_name": "BHA", "team_name": "Brighton", "position": "DEF", "squad_slot": 5, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "now_cost": 54, "status": "d", "chance_of_playing_next_round": 75, "news": "Ankle injury - 75% chance of playing"},
+    {"element_id": 40, "web_name": "Rogers", "first_name": "Morgan", "second_name": "Rogers", "team_id": 6, "team_short_name": "CHE", "team_name": "Chelsea", "position": "MID", "squad_slot": 6, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "now_cost": 83, "status": "a", "chance_of_playing_next_round": null, "news": ""},
+    {"element_id": 52, "web_name": "Alysson", "first_name": "Alysson Edward Franco", "second_name": "da Rocha dos Santos", "team_id": 2, "team_short_name": "AVL", "team_name": "Aston Villa", "position": "MID", "squad_slot": 7, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "now_cost": 49, "status": "a", "chance_of_playing_next_round": 100, "news": ""},
+    {"element_id": 68, "web_name": "Tavernier", "first_name": "Marcus", "second_name": "Tavernier", "team_id": 3, "team_short_name": "BOU", "team_name": "Bournemouth", "position": "MID", "squad_slot": 8, "multiplier": 1, "is_captain": false, "is_vice_captain": true, "now_cost": 68, "status": "a", "chance_of_playing_next_round": null, "news": ""},
+    {"element_id": 13, "web_name": "Rice", "first_name": "Declan", "second_name": "Rice", "team_id": 1, "team_short_name": "ARS", "team_name": "Arsenal", "position": "MID", "squad_slot": 9, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "now_cost": 75, "status": "d", "chance_of_playing_next_round": 75, "news": "Unspecified injury - 75% chance of playing"},
+    {"element_id": 183, "web_name": "Rudoni", "first_name": "Jack", "second_name": "Rudoni", "team_id": 7, "team_short_name": "COV", "team_name": "Coventry City", "position": "MID", "squad_slot": 10, "multiplier": 1, "is_captain": false, "is_vice_captain": false, "now_cost": 50, "status": "a", "chance_of_playing_next_round": 100, "news": ""},
+    {"element_id": 411, "web_name": "Haaland", "first_name": "Erling", "second_name": "Haaland", "team_id": 15, "team_short_name": "MCI", "team_name": "Man City", "position": "FWD", "squad_slot": 11, "multiplier": 2, "is_captain": true, "is_vice_captain": false, "now_cost": 157, "status": "a", "chance_of_playing_next_round": 100, "news": ""},
+    {"element_id": 109, "web_name": "Verbruggen", "first_name": "Bart", "second_name": "Verbruggen", "team_id": 5, "team_short_name": "BHA", "team_name": "Brighton", "position": "GKP", "squad_slot": 12, "multiplier": 0, "is_captain": false, "is_vice_captain": false, "now_cost": 48, "status": "a", "chance_of_playing_next_round": null, "news": ""},
+    {"element_id": 229, "web_name": "Tarkowski", "first_name": "James", "second_name": "Tarkowski", "team_id": 9, "team_short_name": "EVE", "team_name": "Everton", "position": "DEF", "squad_slot": 13, "multiplier": 0, "is_captain": false, "is_vice_captain": false, "now_cost": 61, "status": "s", "chance_of_playing_next_round": 0, "news": "Suspended until 13 Dec"},
+    {"element_id": 346, "web_name": "Calvert-Lewin", "first_name": "Dominic", "second_name": "Calvert-Lewin", "team_id": 13, "team_short_name": "LEE", "team_name": "Leeds", "position": "FWD", "squad_slot": 14, "multiplier": 0, "is_captain": false, "is_vice_captain": false, "now_cost": 61, "status": "a", "chance_of_playing_next_round": 100, "news": ""},
+    {"element_id": 165, "web_name": "João Pedro", "first_name": "João Pedro", "second_name": "Junqueira de Jesus", "team_id": 6, "team_short_name": "CHE", "team_name": "Chelsea", "position": "FWD", "squad_slot": 15, "multiplier": 0, "is_captain": false, "is_vice_captain": false, "now_cost": 75, "status": "i", "chance_of_playing_next_round": 0, "news": "Thigh injury - Unknown return date"}
+  ],
+  "chips_available": ["wildcard", "freehit", "bboost", "3xc"],
+  "chips_played": [],
+  "leagues": {
+    "size_cap": 100, "eligible_count": 1, "skipped_public_count": 1, "skipped_size_count": 1,
+    "leagues": [
+      {"league_id": 900, "name": "Invented league 900", "eligibility": "eligible", "size": 4, "size_cap": 100, "skip_reason": null, "analysed": true},
+      {"league_id": 9200, "name": "Invented large league", "eligibility": "skipped_size", "size": 215, "size_cap": 100, "skip_reason": "skipped — 215 entries exceeds the cap of 100", "analysed": false},
+      {"league_id": 9100, "name": "Invented public league", "eligibility": "skipped_public", "size": 250000, "size_cap": 100, "skip_reason": "skipped — public league", "analysed": false}
+    ]
+  }
+}
