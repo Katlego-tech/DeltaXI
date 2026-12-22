@@ -368,8 +368,8 @@ def test_a_template_threshold_change_flips_the_verdict() -> None:
     assert verdict.outcome == VerdictOutcome.consider_action
     assert verdict.summary == (
         "You own 5 of the 12 template players (owned by at least 26.0% of all managers). "
-        "You lack 7: Groß (49.9%), Calafiori (47.7%), N.Jackson (37.1%), Isak (29.6%), Evanilson (29.2%), "
-        "Cherki (28.6%), Gabriel (27.1%)."
+        "You lack 7: Groß (49.9%), Calafiori (47.7%), N.Jackson (37.1%), Isak (29.6%), "
+        "Evanilson (29.2%), Cherki (28.6%), Gabriel (27.1%)."
     )
 
     _, verdict = judge("template", context(thresholds=thresholds(template_ownership_pct="60.0")))

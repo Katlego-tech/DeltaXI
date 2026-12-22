@@ -167,7 +167,7 @@ def _league_facts(
 
 
 def _overall_text(facts: TemplateFacts) -> str:
-    rule = f"(selected_by_percent at least {facts.threshold})"
+    rule = f"(owned by at least {facts.threshold}% of all managers)"
     if facts.lacking_count == 0:
         return f"You own all {facts.pool_size} template players {rule}."
     names = name_list(f"{p.web_name} ({p.selected_by_percent}%)" for p in facts.lacking)

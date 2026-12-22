@@ -8,7 +8,7 @@
   "strategy_id": "template",
   "title": "Template players",
   "league": null,
-  "facts_hash": "a1d256322ed2c659e1d2c301e463277d8a76280fcba14d7d156c83c1fb22c6b9",
+  "facts_hash": "27dcbb6739b39c6d47cccea3060273eaaec57529b0f755b851e55aa619ffbd13",
   "squad_facts_hash": "53ff20d062f424062720abfba419cc555eeab0836e154b83fa3b5a6fb60fc8e0",
   "facts": {
     "strategy_id": "template",
@@ -162,7 +162,7 @@
   "verdict": {
     "strategy_id": "template",
     "outcome": "consider_action",
-    "summary": "You own 7 of the 15 template players (selected_by_percent at least 25.0). You lack 8: Groß (49.9%), Calafiori (47.7%), N.Jackson (37.1%), Isak (29.6%), Evanilson (29.2%), Cherki (28.6%), Gabriel (27.1%), Konsa (25.1%).",
+    "summary": "You own 7 of the 15 template players (owned by at least 25.0% of all managers). You lack 8: Groß (49.9%), Calafiori (47.7%), N.Jackson (37.1%), Isak (29.6%), Evanilson (29.2%), Cherki (28.6%), Gabriel (27.1%), Konsa (25.1%).",
     "fact_refs": [
       "/threshold",
       "/pool_size",

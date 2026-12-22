@@ -557,11 +557,11 @@ class _Pool:
         )
 
     def says(self, pattern: re.Pattern[str], keys: set[str] = _TEXT_KEYS) -> bool:
-        """Does a cited free text hold the pattern?"""
+        """Does a cited free text hold the pattern, the names of chips aside?"""
         return any(
             leaf.key in keys
             and isinstance(leaf.value, str)
-            and pattern.search(_normalise(leaf.value))
+            and pattern.search(_without_chips(_normalise(leaf.value)))
             for leaf in self.leaves
         )
 
@@ -717,6 +717,14 @@ _CHIPS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"wildcard", "wildcard"),
     )
 )
+
+
+def _without_chips(text: str) -> str:
+    """The Triple captain of a cited text says nothing about the captain."""
+    for chip, _ in _CHIPS:
+        text = chip.sub(lambda match: "\0" * len(match[0]), text)
+    return text
+
 
 # ------------------------------------------------------------------- the rules
 

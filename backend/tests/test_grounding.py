@@ -236,7 +236,7 @@ def test_worked_payload_is_the_report_example_with_its_exclusions() -> None:
     assert (PAYLOAD["gameweek"], PAYLOAD["squad_as_of_gameweek"]) == (13, 12)
 
 
-@pytest.mark.parametrize(("payload", "size"), [(PAYLOAD, 17_129), (STRATEGY_PAYLOAD, 10_265)])
+@pytest.mark.parametrize(("payload", "size"), [(PAYLOAD, 17_129), (STRATEGY_PAYLOAD, 10_271)])
 def test_payload_has_the_size_the_design_states(payload: Json, size: int) -> None:
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     assert len(text) == size

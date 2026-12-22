@@ -1,14 +1,22 @@
 """Small helpers shared by the strategies. Rounding lives in `app.numbers`."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
 
 from app.metrics import LeagueEntryRow
-from app.models import Fixture, LeagueEntry, PlayerStatus
+from app.models import ChipName, Fixture, LeagueEntry, PlayerStatus
 
 NEXT_WINDOW = PREV_WINDOW = 5  # gameweeks
 STARTERS = 11
 NOT_EXPECTED_TO_PLAY = frozenset({PlayerStatus.i, PlayerStatus.s, PlayerStatus.u, PlayerStatus.n})
+
+# What a verdict calls a chip: the words of `CHIPS` in the frontend's `lib/words.ts`.
+CHIP_NAMES: Mapping[ChipName, str] = {
+    ChipName.wildcard: "Wildcard",
+    ChipName.freehit: "Free hit",
+    ChipName.bboost: "Bench boost",
+    ChipName.triple_captain: "Triple captain",
+}
 
 
 def fdr_values(fixtures: Sequence[Fixture], team_id: int, lo_gw: int, hi_gw: int) -> list[int]:
