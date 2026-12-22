@@ -39,14 +39,11 @@ from app.models import (
     Report,
     StrategyResult,
 )
-from app.narrative import prompts, report_summary
+from app.narrative import prompts
 from app.narrative.client import Narrator
 from app.narrative.grounding import validate
-from app.narrative.report_summary import (
-    narrative_block,
-    read_catalogue,
-    report_payload,
-)
+from app.narrative.on_demand import cites_unchanged_facts, read_catalogue
+from app.narrative.report_summary import narrative_block, report_payload
 from app.report.facts import SquadFacts
 
 type Json = dict[str, Any]
@@ -695,6 +692,27 @@ async def test_a_summary_the_new_facts_contradict_is_not_carried(
     assert (row.summary, row.summary_carried_from) == (fresh, None)
 
 
+async def test_an_older_summary_is_tried_when_the_newest_does_not_hold(
+    app: App, writer: AsyncSession
+) -> None:
+    source = await app.generate(message(GOOD))
+    before = app.session.get_one(PlayerGameweekSnapshot, (411, GW))
+    form, ep_next = before.form, before.ep_next
+    await change_facts(app, writer, 411, form=Decimal("9.9"), ep_next=Decimal("9.9"))
+    fresh: Json = copy.deepcopy(GOOD)
+    fresh["sentences"][0]["text"] = fresh["sentences"][0]["text"].replace("3.8", "9.9")
+    newest = await app.generate(message(fresh))
+    # His numbers go back, and in the same refresh Raya's form makes these facts new.
+    app.session.get_one(PlayerGameweekSnapshot, (1, GW)).form = Decimal("9.9")
+    await change_facts(app, writer, 411, form=form, ep_next=ep_next)
+    carried = await app.narrative()
+    row = app.row()
+    assert row.id not in (source.id, newest.id)
+    assert (carried["state"], carried["sentences"]) == ("carried", GOOD["sentences"])
+    assert row.summary_carried_from == source.id
+    assert len(app.claude.requests) == 2
+
+
 NEWS_50 = "Ankle injury - 50% chance of playing"
 PEDRO_RUN = specific("João Pedro faces a tough run.", "/squad/flags/8")
 WITH_PEDRO_RUN: Json = copy.deepcopy(GOOD)
@@ -760,7 +778,7 @@ async def test_a_change_no_sentence_cites_does_not_stop_a_carry_over(
 )
 def test_cited_facts_must_be_equal_in_type_and_value(old: Json, new: Json, expected: bool) -> None:
     summary = {"sentences": [general("Nothing cited."), specific("Cited.", "/x")]}
-    assert report_summary.cites_unchanged_facts(summary, old, new) is expected
+    assert cites_unchanged_facts(summary, old, new) is expected
 
 
 async def test_a_summary_of_an_earlier_prompt_is_not_carried(

@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
@@ -21,7 +22,7 @@ from app.freshness import (
 )
 from app.gameweeks import current_gameweek, next_deadline
 from app.ingest import UNKNOWN_ENTRY_ERROR
-from app.models import IngestionRun, Manager, RunKind
+from app.models import Manager, RunKind
 from app.narrative.client import Narrator
 from app.narrative.report_summary import narrative_block
 from app.report.facts import (
@@ -67,31 +68,25 @@ async def get_report(
 ) -> ReportResponse:
     now = datetime.now(UTC).replace(microsecond=0)
     async with open_session(request.app.state.engine) as session:
-        current = await current_gameweek(session, now)
-        me = (await session.exec(select(Manager.id).where(Manager.is_me))).first()
-        entry = await read_entry_history(session, me)
-        squad = entry.last_complete
-        if current == 0 or me is None or squad is None or squad.gameweek is None:
-            raise await no_squad_yet(session, entry, current, now)
-        if gw is None and current == LAST_GAMEWEEK:
-            message = "the last gameweek has begun, so there is no next one to report on"
-            raise ApiError("season_complete", 404, message, {"gameweek": LAST_GAMEWEEK})
-
-        # After a deadline the last squad is served until the new one is ingested.
-        next_report = squad.gameweek + 1
-        gameweek = gw or next_report
-        reference = await read_run_history(session, RunKind.reference)
-        row = await read_report(session, me, gameweek)
+        squad = await read_last_squad(session, now, past_the_season=gw is not None)
+        gameweek = gw or squad.next_gameweek
+        row = await read_report(session, squad.manager_id, gameweek)
         if row is None:
-            raise _no_row(gameweek, next_report, [reference.newest, entry.newest])
+            if gameweek != squad.next_gameweek:
+                message = f"no report is stored for gameweek {gameweek}"
+                raise ApiError("no_report", 404, message, {"gameweek": gameweek})
+            raise squad.not_built(f"report for gameweek {gameweek}")
 
         facts = SquadFacts.model_validate(row.facts)
         stale = compute_stale(
-            [reference, await read_entry_history(session, me, row.squad_as_of_gameweek)],
+            [
+                squad.reference,
+                await read_entry_history(session, squad.manager_id, row.squad_as_of_gameweek),
+            ],
             upstream_down=upstream_down,
             now=now,
             check_refresh=True,
-            awaited_since=squad.finished_at if current > squad.gameweek else None,
+            awaited_since=squad.awaited_since,
             bootstrap_fetched_at=facts.source.bootstrap_fetched_at,
         )
         block = await narrative_block(
@@ -113,6 +108,58 @@ async def get_report(
         )
 
 
+@dataclass(frozen=True)
+class LastSquad:
+    """My squad as of the last deadline it was ingested for, which advice starts from."""
+
+    manager_id: int
+    gameweek: int
+    awaited_since: datetime | None  # set when a deadline has passed since
+    entry: RunHistory
+    reference: RunHistory
+
+    @property
+    def next_gameweek(self) -> int:
+        return self.gameweek + 1
+
+    def not_built(self, what: str) -> ApiError:
+        """Why the facts step has not stored `what`."""
+        for run in (self.reference.newest, self.entry.newest):
+            missing = IncompleteData.missing_in(run.error) if run and run.error else None
+            if missing is not None:
+                message = f"the {what} cannot be built: {missing} is missing"
+                return ApiError("data_incomplete", 503, message, {"missing": missing})
+        return not_ready(what, f"the {what} has not been built yet")
+
+
+def not_ready(what: str, message: str) -> ApiError:
+    retry = {"Retry-After": str(RETRY_AFTER_SECONDS)}
+    return ApiError("data_not_ready", 503, message, {"what": what}, headers=retry)
+
+
+async def read_last_squad(
+    session: AsyncSession, now: datetime, *, past_the_season: bool = False
+) -> LastSquad:
+    """Raises the `ApiError` for having no squad or, unless `past_the_season`, no next gameweek."""
+    current = await current_gameweek(session, now)
+    me = (await session.exec(select(Manager.id).where(Manager.is_me))).first()
+    entry = await read_entry_history(session, me)
+    run = entry.last_complete
+    if current == 0 or me is None or run is None or run.gameweek is None:
+        raise await no_squad_yet(session, entry, current, now)
+    if current == LAST_GAMEWEEK and not past_the_season:
+        message = "the last gameweek has begun, so there is no next one to report on"
+        raise ApiError("season_complete", 404, message, {"gameweek": LAST_GAMEWEEK})
+    return LastSquad(
+        manager_id=me,
+        # After a deadline the last squad is served until the new one is ingested.
+        gameweek=run.gameweek,
+        awaited_since=run.finished_at if current > run.gameweek else None,
+        entry=entry,
+        reference=await read_run_history(session, RunKind.reference),
+    )
+
+
 async def no_squad_yet(
     session: AsyncSession, entry: RunHistory, current: int, now: datetime
 ) -> ApiError:
@@ -129,22 +176,3 @@ async def no_squad_yet(
         "next_deadline_time": await next_deadline(session, now),
     }
     return ApiError("no_squad_yet", 404, message, details)
-
-
-def _no_row(gameweek: int, next_report: int, runs: list[IngestionRun | None]) -> ApiError:
-    if gameweek != next_report:
-        message = f"no report is stored for gameweek {gameweek}"
-        return ApiError("no_report", 404, message, {"gameweek": gameweek})
-    for run in runs:
-        missing = IncompleteData.missing_in(run.error) if run and run.error else None
-        if missing is not None:
-            message = f"the report for gameweek {gameweek} cannot be built: {missing} is missing"
-            return ApiError("data_incomplete", 503, message, {"missing": missing})
-    what = f"report for gameweek {gameweek}"
-    return ApiError(
-        "data_not_ready",
-        503,
-        f"the {what} has not been built yet",
-        {"what": what},
-        headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
-    )

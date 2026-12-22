@@ -137,7 +137,7 @@ async def get_me(request: Request, upstream_down: UpstreamDownDep) -> MeResponse
                 ChipPlayOut(name=play.name, gameweek=play.gameweek, played_at=play.played_at)
                 for play in chips_played
             ],
-            leagues=await _read_leagues(
+            leagues=await read_leagues_summary(
                 session, squad_gameweek, request.app.state.settings.league_size_cap
             ),
         )
@@ -211,7 +211,9 @@ async def _read_squad(session: AsyncSession, me: int, gameweek: int) -> list[Squ
     return squad
 
 
-async def _read_leagues(session: AsyncSession, gameweek: int, size_cap: int) -> LeaguesSummary:
+async def read_leagues_summary(
+    session: AsyncSession, gameweek: int, size_cap: int
+) -> LeaguesSummary:
     """Every stored league, and whether it has been ingested for `gameweek`."""
     leagues = (await session.exec(select(MiniLeague))).all()
     ingested = await read_ingested_leagues(session, gameweek)

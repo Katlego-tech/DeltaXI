@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
-from app.api import health, leagues, me, players, report
+from app.api import health, leagues, me, players, report, strategies
 from app.cache import TtlCache
 from app.config import Settings
 from app.db import create_engine
@@ -76,6 +76,7 @@ def create_app() -> FastAPI:
     app.include_router(me.router, prefix="/api/v1")
     app.include_router(players.router, prefix="/api/v1")
     app.include_router(report.router, prefix="/api/v1")
+    app.include_router(strategies.router, prefix="/api/v1")
     return app
 
 
