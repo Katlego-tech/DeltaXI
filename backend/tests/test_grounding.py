@@ -898,6 +898,11 @@ def test_r9_a_free_hit_is_only_the_one_of_the_last_gameweek(
     assert check(specific(text, AS_OF, FROM), AFTER_FREE_HIT) == found
 
 
+def test_r9_a_free_hit_without_its_gameweek_is_not_backed() -> None:
+    text = "You played Free Hit and FPL gave the earlier squad back."
+    assert ("R9", "free hit") in check(specific(text, AS_OF, FROM), AFTER_FREE_HIT)
+
+
 def test_r9_a_free_hit_needs_the_two_pointers_themselves() -> None:
     text = "You played Free Hit in GW12, so this is your GW11 squad."
     payload = edited(AFTER_FREE_HIT, "/squad/squad_as_of_gameweek", 12)
