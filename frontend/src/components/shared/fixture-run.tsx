@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 /** Fixture difficulty by height and tone: harder is taller and darker. */
 const BAR = ["", "h-1 bg-fdr-1", "h-2 bg-fdr-2", "h-3 bg-fdr-3", "h-4 bg-fdr-4", "h-5 bg-fdr-5"];
 
-export const RUN_COLUMNS = "grid auto-cols-fr grid-flow-col gap-[3px]";
+const RUN_COLUMNS = "grid auto-cols-fr grid-flow-col gap-[3px]";
 
 /** The gameweeks a run covers. FPL stops at the last one, so late in the season there are fewer than five. */
 export const gameweeksOf = ({ fixture_counts }: Pick<PlayerFacts, "fixture_counts">) =>

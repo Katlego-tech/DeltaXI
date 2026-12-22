@@ -890,6 +890,8 @@ R9_FREE_HIT = ("R9", "free hit")
         "You played Free Hit in GW16, so this is your GW15 squad, which FPL has given back to you.",
         "You played your Free Hit in GW16, so the 15 below are your GW15 squad.",
         "Your squad is from GW15, because you played the free hit in GW16.",
+        "Because you played Free Hit in GW16, FPL has given your GW15 squad back.",
+        "You played Free Hit in GW16, so no transfers are needed and the GW15 squad is not gone.",
     ],
 )
 def test_r9_a_free_hit_is_backed_as_the_one_played_in_the_last_gameweek(text: str) -> None:
@@ -909,6 +911,30 @@ def test_r9_a_free_hit_is_backed_as_the_one_played_in_the_last_gameweek(text: st
     ],
 )
 def test_r9_anything_else_about_a_free_hit_needs_the_chip(text: str) -> None:
+    assert check(specific(text, AS_OF, FROM), GW16_FREE_HIT) == [R9_FREE_HIT]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "You have not played Free Hit in GW16.",
+        "You never played your Free Hit in GW16.",
+        "You haven't played Free Hit in GW16.",
+        "You haven\u2019t played Free Hit in GW16.",
+        "You cannot have played Free Hit in GW16.",
+        "At no point have you played Free Hit in GW16.",
+        "You neither played Free Hit in GW16 nor kept your GW15 squad.",
+        "Your GW15 squad stayed, nor have you played Free Hit in GW16.",
+        "Had you played Free Hit in GW16, this would be your GW15 squad.",
+        "If you played Free Hit in GW16, this is your GW15 squad.",
+        "Unless you played Free Hit in GW16, this is not your GW15 squad.",
+        "Your GW15 squad shows whether you played Free Hit in GW16.",
+        "Your GW15 squad is back without having played Free Hit in GW16.",
+        "So you played Free Hit in GW16?",
+        '"You played Free Hit in GW16?"',
+    ],
+)
+def test_r9_a_free_hit_that_is_denied_supposed_or_asked_about_is_not_backed(text: str) -> None:
     assert check(specific(text, AS_OF, FROM), GW16_FREE_HIT) == [R9_FREE_HIT]
 
 

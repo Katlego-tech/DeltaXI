@@ -206,7 +206,7 @@ def test_system_prompt_is_the_designs() -> None:
 
 
 def test_the_prompt_says_which_squad_it_is() -> None:
-    assert prompts.PROMPT_VERSION == "3"
+    assert prompts.PROMPT_VERSION == "4"
     assert (
         "The 15 players are the lineup set at the squad_from_gameweek deadline. When that differs "
         "from squad_as_of_gameweek, the manager played Free Hit in squad_as_of_gameweek and FPL "
