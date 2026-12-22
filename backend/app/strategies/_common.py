@@ -3,7 +3,8 @@
 from collections.abc import Iterable, Sequence
 from decimal import Decimal
 
-from app.models import Fixture, PlayerStatus
+from app.metrics import LeagueEntryRow
+from app.models import Fixture, LeagueEntry, PlayerStatus
 
 NEXT_WINDOW = PREV_WINDOW = 5  # gameweeks
 STARTERS = 11
@@ -18,6 +19,14 @@ def fdr_values(fixtures: Sequence[Fixture], team_id: int, lo_gw: int, hi_gw: int
         if row.gameweek is not None
         and lo_gw <= row.gameweek <= hi_gw
         and team_id in (row.team_h_id, row.team_a_id)
+    ]
+
+
+def standing_rows(entries: Iterable[LeagueEntry]) -> list[LeagueEntryRow]:
+    """Stored standings as the metrics read them."""
+    return [
+        LeagueEntryRow(manager_id=entry.manager_id, rank=entry.rank, total=entry.total)
+        for entry in entries
     ]
 
 
