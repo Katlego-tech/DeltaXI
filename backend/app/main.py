@@ -1,5 +1,6 @@
 """The FastAPI application."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -28,6 +29,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await app.state.engine.dispose()
 
 
+def _configure_logging() -> None:
+    """Write the app's own lines from INFO up. Uvicorn sets up only its own loggers."""
+    logger = logging.getLogger("app")
+    logger.setLevel(logging.INFO)
+    if not logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        logger.addHandler(handler)
+
+
 async def _revalidate_always(request: Request, call_next: RequestResponseEndpoint) -> Response:
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-cache"
@@ -35,6 +46,7 @@ async def _revalidate_always(request: Request, call_next: RequestResponseEndpoin
 
 
 def create_app() -> FastAPI:
+    _configure_logging()
     settings = Settings()
     app = FastAPI(
         title="DeltaXI",
