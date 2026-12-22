@@ -24,7 +24,7 @@ from league_example import (
     store_example,
     store_full_size_league,
 )
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 from sqlmodel import Session, col, select
 from test_health import add_gameweek
 from test_metrics import ME
@@ -212,6 +212,23 @@ async def test_a_league_skipped_after_a_run_carries_no_analysis(leagues: Session
     assert found.items() >= NOT_ANALYSED.items()
     assert (found["last_run"], found["ingested_gameweek"]) == (None, None)
     assert found["skip_reason"] == "skipped — 101 entries exceeds the cap of 100"
+
+
+async def test_the_standings_of_another_gameweek_or_league_do_not_count(leagues: Session) -> None:
+    add_gameweek(leagues, GAMEWEEK - 1, datetime.now(UTC) - timedelta(days=8))
+    add_mini_league(leagues, 901, size=4)
+    add_league_run(leagues, league_id=901)  # its standings were empty
+    leagues.execute(
+        update(LeagueEntry)
+        .where(col(LeagueEntry.league_id) == LEAGUE_ID)
+        .values(gameweek=GAMEWEEK - 1)
+    )
+    leagues.commit()
+    add_league_run(leagues, gameweek=GAMEWEEK - 1)
+    for league_id, ingested in ((901, None), (LEAGUE_ID, GAMEWEEK - 1)):
+        found = await item(league_id)
+        assert found.items() >= NOT_ANALYSED.items()
+        assert found["ingested_gameweek"] == ingested
 
 
 # --- Stale ---

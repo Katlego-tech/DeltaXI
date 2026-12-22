@@ -13,6 +13,7 @@ import httpx
 import pytest
 from fake_fpl import FETCHED_AT, FakeClock, FakeFpl, ok, recorded
 from ingest_rows import stored
+from league_example import get
 from redis.asyncio import Redis
 from sqlmodel import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -923,3 +924,41 @@ async def test_a_league_without_the_earlier_standings_does_not_stop_the_others(
     assert f"league {FIRST}: no standings stored for GW15" in printed.err
     assert [run.target_id for run in await league_runs(db)] == [LEAGUE]
     assert fpl.paths == ["entry/1/"]
+
+
+# --- What the API says about a run that stored no standings ---
+
+
+@pytest.mark.parametrize("cause", ["grown", "empty"])
+async def test_a_complete_run_without_standings_is_not_an_analysis(
+    environment: pytest.MonkeyPatch,
+    db: AsyncSession,
+    client: FplClient,
+    clock: FakeClock,
+    ingest: Ingest,
+    fpl: FakeFpl,
+    cause: str,
+) -> None:
+    async def listed(path: str) -> dict[str, Any]:
+        body = (await get(path)).json()
+        leagues = body["leagues"] if path == "/leagues" else body["leagues"]["leagues"]
+        return next(league for league in leagues if league["league_id"] == LEAGUE)
+
+    fpl.queue = [standings(RESULTS[:50], has_next=True)] if cause == "grown" else [standings([])]
+    run = await ingest(size_cap=49 if cause == "grown" else CAP)
+    assert run.status == RunStatus.complete
+    await discover_leagues(db, client, ME, size_cap=CAP, now=clock.utc_now())
+    await db.commit()
+
+    league = await listed("/leagues")
+    assert (league["eligibility"], league["analysed"]) == ("eligible", False)
+    assert (league["last_run"]["status"], league["ingested_gameweek"]) == ("complete", None)
+    for number in ("metrics_status", "n_entries", "expected_entries", "my_rank", "my_total"):
+        assert league[number] is None
+    assert (await listed("/me"))["analysed"] is False
+
+    # Once there are standings it counts, in both.
+    fpl.queue = [standings(SMALL)]
+    assert (await ingest()).status == RunStatus.complete
+    assert (await listed("/leagues"))["n_entries"] == 6
+    assert (await listed("/me"))["analysed"] is True
