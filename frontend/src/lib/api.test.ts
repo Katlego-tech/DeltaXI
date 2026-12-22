@@ -7,6 +7,14 @@ import squadExample from "@/test/fixtures/league-entry-squad.json";
 import playerExample from "@/test/fixtures/player.json";
 import playerLeaguesExample from "@/test/fixtures/player-leagues.json";
 import reportExample from "@/test/fixtures/report.json";
+import strategiesExample from "@/test/fixtures/strategies.json";
+import captaincyExample from "@/test/fixtures/strategy_detail_captaincy.json";
+import chipsExample from "@/test/fixtures/strategy_detail_chips.json";
+import differentialStrategyExample from "@/test/fixtures/strategy_detail_differentials.json";
+import swingsExample from "@/test/fixtures/strategy_detail_fixture_swings.json";
+import needsLeagueExample from "@/test/fixtures/strategy_detail_minileague.json";
+import leagueStrategyExample from "@/test/fixtures/strategy_detail_minileague_league_9001.json";
+import templateExample from "@/test/fixtures/strategy_detail_template.json";
 import { apiError, mockApi } from "@/test/render";
 import healthExample from "./__fixtures__/health.json";
 import meExample from "./__fixtures__/me.json";
@@ -22,8 +30,17 @@ import {
   type MeResponse,
   type PlayerLeagueView,
   type PlayerResponse,
+  type CaptaincyFacts,
+  type ChipsFacts,
+  type DifferentialsFacts,
+  type FixtureSwingsFacts,
+  type MiniLeagueFacts,
+  type NeedsDataFacts,
   type ReportResponse,
   type RivalSquadResponse,
+  type StrategyDetailResponse,
+  type StrategyListResponse,
+  type TemplateFacts,
 } from "./api";
 
 /** JSON imports widen string unions to string, so the contract is compared with its unions widened. */
@@ -49,6 +66,18 @@ describe("the api.md examples", () => {
     expectTypeOf(squadExample).toExtend<Widened<RivalSquadResponse>>();
     expectTypeOf(playerExample).toExtend<Widened<PlayerResponse>>();
     expectTypeOf(playerLeaguesExample.leagues).toExtend<Widened<PlayerLeagueView[]>>();
+    expectTypeOf(strategiesExample).toExtend<Widened<StrategyListResponse>>();
+  });
+
+  it("match it for each strategy's own facts", () => {
+    type Detail<Facts> = Widened<Omit<StrategyDetailResponse, "facts"> & { facts: Facts }>;
+    expectTypeOf(templateExample).toExtend<Detail<TemplateFacts>>();
+    expectTypeOf(differentialStrategyExample).toExtend<Detail<DifferentialsFacts>>();
+    expectTypeOf(swingsExample).toExtend<Detail<FixtureSwingsFacts>>();
+    expectTypeOf(captaincyExample).toExtend<Detail<CaptaincyFacts>>();
+    expectTypeOf(chipsExample).toExtend<Detail<ChipsFacts>>();
+    expectTypeOf(leagueStrategyExample).toExtend<Detail<MiniLeagueFacts>>();
+    expectTypeOf(needsLeagueExample).toExtend<Detail<NeedsDataFacts>>();
   });
 
   it("use only the values the contract names", () => {
@@ -71,6 +100,14 @@ describe("the api.md examples", () => {
     "league-entry-squad",
     "player",
     "player-leagues",
+    "strategies",
+    "strategy_detail_template",
+    "strategy_detail_differentials",
+    "strategy_detail_fixture_swings",
+    "strategy_detail_captaincy",
+    "strategy_detail_chips",
+    "strategy_detail_minileague",
+    "strategy_detail_minileague_league_9001",
   ])("copy the served %s byte for byte", (name) => {
     const copy = readFileSync(`src/test/fixtures/${name}.json`);
     expect(copy.equals(readFileSync(`../backend/tests/fixtures/api/${name}.json`))).toBe(true);

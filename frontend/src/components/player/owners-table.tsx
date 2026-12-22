@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Armband } from "@/components/shared/armband";
-import { CELL, Cell, ColumnHeader, ROW_LINK, ROW_NAME } from "@/components/shared/cell";
+import { CELL, Cell, ColumnHeader, FILLED_ROW, ROW_LINK, ROW_NAME } from "@/components/shared/cell";
 import type { LeagueOwner } from "@/lib/api";
 import { integer, multiplier } from "@/lib/format";
 import { squadHref } from "@/lib/href";
@@ -8,10 +8,7 @@ import { cn } from "@/lib/utils";
 
 const WIDTHS = [undefined, 80, 65, 41, 96, 71];
 
-/** My own row is filled, 12 px past the table on both sides. */
 const ROW = "grid grid-cols-12 gap-y-2 border-t border-rule py-3 desk:table-row desk:border-0";
-const MY_ROW =
-  "bg-secondary max-desk:-mx-4 max-desk:px-4 desk:[&>:first-child]:shadow-[-12px_0_0_var(--secondary)] desk:[&>:last-child]:shadow-[12px_0_0_var(--secondary)]";
 const FIGURE = "col-span-3";
 
 interface OwnersTableProps {
@@ -44,7 +41,7 @@ export function OwnersTable({ owners, leagueId, gw }: OwnersTableProps) {
       </thead>
       <tbody role="rowgroup" className="block desk:table-row-group">
         {owners.map((owner, i) => (
-          <tr key={owner.manager_id} role="row" className={cn(ROW, owner.is_me && MY_ROW)}>
+          <tr key={owner.manager_id} role="row" className={cn(ROW, owner.is_me && FILLED_ROW)}>
             <th role="rowheader" scope="row" className={cn(CELL, "col-span-10 break-words max-desk:-order-2 desk:pr-4")}>
               {owner.is_me ? (
                 <span className={ROW_NAME}>{owner.entry_name} (you)</span>

@@ -2,7 +2,7 @@
 
 import { memo, type ReactNode } from "react";
 import { ColumnHeader } from "@/components/shared/cell";
-import { gameweeksOf, RUN_COLUMNS } from "@/components/shared/fixture-run";
+import { RunHeader } from "@/components/shared/fixture-run";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { SquadFacts } from "@/lib/api";
 import { FixtureKey } from "./fixture-key";
@@ -84,7 +84,7 @@ export const SquadTable = memo(function SquadTable({ facts, gw = null }: SquadTa
                 Owned <br />
                 by
               </ColumnHeader>
-              <ColumnHeader className="pl-[22px]">{squad ? <Gameweeks of={gameweeksOf(squad[0]!)} /> : "Next five fixtures"}</ColumnHeader>
+              <ColumnHeader className="pl-[22px]">{squad ? <RunHeader of={squad[0]!} /> : "Next five fixtures"}</ColumnHeader>
               <ColumnHeader right>
                 Next 3 <br />
                 avg
@@ -124,14 +124,6 @@ export const SquadTable = memo(function SquadTable({ facts, gw = null }: SquadTa
     </div>
   );
 });
-
-const Gameweeks = ({ of }: { of: number[] }) => (
-  <span className={RUN_COLUMNS}>
-    {of.map((gameweek) => (
-      <span key={gameweek}>GW{gameweek} </span>
-    ))}
-  </span>
-);
 
 /** The two halves of the squad. The heading sits in the group it names. */
 function Group({ name, children }: { name: string; children: ReactNode }) {

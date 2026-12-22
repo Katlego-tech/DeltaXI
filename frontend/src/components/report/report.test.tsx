@@ -2,7 +2,7 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FixtureFact, ReportResponse, StaleInfo } from "@/lib/api";
-import { apiError, mockApi, renderWithQueries } from "@/test/render";
+import { apiError, mockApi, reads, renderWithQueries } from "@/test/render";
 import { fact, reportExample, showReport, withPlayer } from "@/test/report";
 import { ReportScreen } from "./report-screen";
 
@@ -22,7 +22,7 @@ describe("the head", () => {
   it("names the gameweek, the squad's date and when the facts were built", async () => {
     await showReport();
     expect(
-      screen.getByText("Squad as of the GW12 deadline. Transfers since then are not visible to DeltaXI."),
+      screen.getByText(reads("Squad as of the GW12 deadline. Transfers since then are not visible to DeltaXI.")),
     ).toBeVisible();
     expect(screen.getByText("Facts built 29 Nov, 19:51 UTC")).toBeVisible();
   });

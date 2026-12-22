@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export function PageHead({ title, stamp, children }: { title: string; stamp?: string; children?: ReactNode }) {
+export function PageHead({ title, stamp, children }: { title: ReactNode; stamp?: string; children?: ReactNode }) {
   return (
     <div className="desk:flex desk:items-start desk:justify-between desk:gap-8">
       <div>
@@ -12,10 +12,11 @@ export function PageHead({ title, stamp, children }: { title: string; stamp?: st
   );
 }
 
-export function SquadAsOf({ gameweek }: { gameweek: number }) {
+/** `at` are the pointers of the gameweek, on a screen whose text can cite it. */
+export function SquadAsOf({ gameweek, at }: { gameweek: number; at?: string }) {
   return (
     <p className="mt-1 text-muted-foreground">
-      Squad as of the GW{gameweek} deadline. Transfers since then are not visible to DeltaXI.
+      Squad as of the <span data-fact={at}>GW{gameweek}</span> deadline. Transfers since then are not visible to DeltaXI.
     </p>
   );
 }

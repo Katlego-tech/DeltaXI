@@ -7,24 +7,35 @@ const BAR = ["", "h-1 bg-fdr-1", "h-2 bg-fdr-2", "h-3 bg-fdr-3", "h-4 bg-fdr-4",
 export const RUN_COLUMNS = "grid auto-cols-fr grid-flow-col gap-[3px]";
 
 /** The gameweeks a run covers. FPL stops at the last one, so late in the season there are fewer than five. */
-export const gameweeksOf = ({ fixture_counts }: PlayerFacts) =>
+export const gameweeksOf = ({ fixture_counts }: Pick<PlayerFacts, "fixture_counts">) =>
   Object.keys(fixture_counts)
     .map(Number)
     .sort((a, b) => a - b);
 
+/** The header over a column of runs. */
+export const RunHeader = ({ of }: { of: Pick<PlayerFacts, "fixture_counts"> }) => (
+  <span className={RUN_COLUMNS}>
+    {gameweeksOf(of).map((gameweek) => (
+      <span key={gameweek}>GW{gameweek} </span>
+    ))}
+  </span>
+);
+
 interface FixtureRunProps {
-  player: PlayerFacts;
+  player: Pick<PlayerFacts, "fixtures" | "fixture_counts">;
+  /** Draws this gameweek alone. */
+  only?: number;
   /** The pointer of the player. */
   at: string;
   /** The fixtures a tough run flag cites, by their place in `player.fixtures`. */
   tough?: ReadonlySet<number>;
 }
 
-export function FixtureRun({ player, at, tough }: FixtureRunProps) {
+export function FixtureRun({ player, only, at, tough }: FixtureRunProps) {
   const fixtures = player.fixtures.map((fixture, index) => ({ fixture, index }));
   return (
-    <div data-fact={`${at}/fixtures`} className={RUN_COLUMNS}>
-      {gameweeksOf(player).map((gameweek, column) => {
+    <div data-fact={only === undefined ? `${at}/fixtures` : undefined} className={RUN_COLUMNS}>
+      {(only === undefined ? gameweeksOf(player) : [only]).map((gameweek, column) => {
         const played = fixtures.filter(({ fixture }) => fixture.gameweek === gameweek);
         return (
           <div
