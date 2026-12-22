@@ -1018,6 +1018,68 @@ def test_r9_bench_count_does_not_bench_a_named_player() -> None:
     assert check(benched) == []
 
 
+CHIPS = "/squad/chips_available"
+
+
+@pytest.mark.parametrize("name", ["Bench Boost", "bench boost", "BENCH-BOOST", "Bench\u2011Boost"])
+def test_r9_chip_name_is_backed_by_its_code_in_a_cited_list(name: str) -> None:
+    sentence = f"You have {name} available for GW13."
+    assert check(specific(sentence, CHIPS), SYNTHETIC) == []
+    assert check(specific(sentence, f"{CHIPS}/1"), SYNTHETIC) == []
+    assert check(specific(sentence, f"{CHIPS}/0"), SYNTHETIC) != []  # the wildcard
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [
+        ("Bench Boost", "bboost"),
+        ("Triple Captain", "3xc"),
+        ("triple-captain", "3xc"),
+        ("Free Hit", "freehit"),
+        ("free-hit", "freehit"),
+        ("Wildcard", "wildcard"),
+    ],
+)
+def test_r9_each_chip_name_needs_its_own_code(name: str, code: str) -> None:
+    sentence = specific(f"{name} is available for GW13.", CHIPS)
+    others = [chip for chip in ("wildcard", "freehit", "bboost", "3xc") if chip != code]
+    token = name.casefold()
+    assert check(sentence, edited(SYNTHETIC, CHIPS, [code])) == []
+    assert check(sentence, edited(SYNTHETIC, CHIPS, others)) == [("R9", token)]
+    assert check(sentence, edited(SYNTHETIC, CHIPS, [])) == [("R9", token)]
+
+
+def test_r9_bench_count_does_not_back_the_bench_boost() -> None:
+    count = specific("You have Bench Boost for the 4 players.", "/counts/bench")
+    assert check(count) == [("R9", "bench boost")]
+
+
+def test_r9_captaincy_does_not_back_the_triple_captain() -> None:
+    assert check(specific("Haaland is your Triple Captain.", CAPTAIN)) == [("R9", "triple captain")]
+
+
+def test_r9_chip_name_beside_the_word_it_contains() -> None:
+    """The chip needs its code, and the player still needs his own slot."""
+    text = "Tarkowski is on the bench and Bench Boost is available."
+    slot = f"{TARKOWSKI}/squad_slot"
+    assert check(specific(text, slot, CHIPS), SYNTHETIC) == []
+    assert check(specific(text, slot), SYNTHETIC) == [("R9", "bench boost")]
+    assert check(specific(text, f"{TARKOWSKI}/form", CHIPS), SYNTHETIC) == [("R9", "bench")]
+    captain = "Haaland is captain and Triple Captain is available."
+    chips = edited(SYNTHETIC, CHIPS, ["3xc"])
+    assert check(specific(captain, CAPTAIN, CHIPS), chips) == []
+    assert check(specific(captain, FORM, CHIPS), chips) == [("R9", "captain")]
+
+
+def test_r9_chip_name_is_backed_by_a_strategy_leaf() -> None:
+    """A chips strategy names its chip in a `name` leaf."""
+    name = "/strategies/captaincy/facts/name"
+    payload = edited(captaincy_payload(), name, "bboost")
+    assert check_captaincy(specific("Bench Boost can wait past GW13.", name), payload) == []
+    wrong = check_captaincy(specific("Free Hit can wait past GW13.", name), payload)
+    assert wrong == [("R9", "free hit")]
+
+
 def test_r9_direction_must_match_the_sign() -> None:
     net = f"{RAYA}/net_transfers_event"
     assert check(specific("Raya net transfers are up, with 19999.", net)) == [("R9", "up")]

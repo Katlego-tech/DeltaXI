@@ -5,6 +5,7 @@ description = "DeltaXI backend: FPL ingestion, metrics, strategies and the repor
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "alembic>=1.20.1",
+    "anthropic==1.13.0",
     "fastapi>=0.168.4",
     "httpx>=0.29.0",
     "psycopg[binary]>=3.3.10",

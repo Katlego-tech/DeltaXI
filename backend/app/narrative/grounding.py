@@ -429,6 +429,12 @@ def _resolve(pointer: str, payload: Mapping[str, Any]) -> _Node | None:
     return node
 
 
+def cited_value(pointer: str, payload: Mapping[str, Any]) -> Any:
+    """The value a `fact_refs` pointer leads to. None, like a null leaf, if it leads nowhere."""
+    node = _resolve(pointer, payload)
+    return node.value if node else None
+
+
 def _leaves(node: _Node, *, direct: bool) -> Iterator[_Leaf]:
     if isinstance(node.value, dict | list):
         names = node.value if isinstance(node.value, dict) else map(str, range(len(node.value)))
@@ -448,6 +454,8 @@ def _verdict_refs(strategy_id: str, payload: Mapping[str, Any]) -> list[str]:
 def _may_be_container(pointer: str, node: _Node, payload: Mapping[str, Any]) -> bool:
     match node.path:
         case ("squad", "flags", _) | ("squad", "players", _, "fixtures", _):
+            return True
+        case ("squad", "chips_available"):  # rule R9 backs a chip name with the whole list
             return True
         case ("strategies", strategy_id, *_):
             return pointer in _verdict_refs(strategy_id, payload)
@@ -698,6 +706,18 @@ _CLAIMS: tuple[tuple[re.Pattern[str], Callable[[_Pool, re.Pattern[str]], bool]],
     )
 )
 
+# A chip's name holds words the table above would misread, so it is matched first and masked. It is
+# backed by the chip's FPL code alone.
+_CHIPS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(rf"\b{name}\b", re.IGNORECASE), code)
+    for name, code in (
+        (r"bench[ -]boost", "bboost"),
+        (r"triple[ -]captain", "3xc"),
+        (r"free[ -]hit", "freehit"),
+        (r"wildcard", "wildcard"),
+    )
+)
+
 # ------------------------------------------------------------------- the rules
 
 type _Finding = tuple[str, int, str]  # rule, offset in the sentence, detail
@@ -869,6 +889,12 @@ def _banned(
 
 def _claims(text: str, pool: _Pool) -> Iterator[_Finding]:
     """R9."""
+    for chip, code in _CHIPS:
+        for match in chip.finditer(text):
+            if all(leaf.value != code for leaf in pool.leaves):
+                quoted = _quote("claim word", match[0].casefold())
+                yield "R9", match.start(), f"{quoted} is not supported by any cited fact"
+            text = _mask(text, *match.span())
     for pattern, backed in _CLAIMS:
         for match in pattern.finditer(text):
             if not backed(pool, pattern):
