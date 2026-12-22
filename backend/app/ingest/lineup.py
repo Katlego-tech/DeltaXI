@@ -7,15 +7,21 @@ from app.ingest.runs import RunFailed
 from app.models import ChipName, Position
 
 STARTERS = 11  # slots 1 to 11 start, 12 to 15 are the bench
+SLOTS = list(range(1, 16))
+HIGHEST_MULTIPLIER = 3  # a triple captain
 
 
 def deadline_lineup(response: EntryPicksResponse, positions: Mapping[int, Position]) -> list[Pick]:
     """The picks with FPL's automatic substitutions undone, in the order FPL sent them.
 
     `positions` holds the playing position of every pick, by element id.
-    Raises `RunFailed` when the substitutions and the picks contradict each other.
+    Raises `RunFailed` when the picks are not one squad, or the substitutions contradict them.
     """
     sent = {pick.element: pick.position for pick in response.picks}
+    if sorted(sent.values()) != SLOTS or not all(
+        0 <= pick.multiplier <= HIGHEST_MULTIPLIER for pick in response.picks
+    ):
+        raise RunFailed("the picks are not a squad of 15 players in 15 slots")
     slots = dict(sent)
     substituted: set[int] = set()
     for substitution in response.automatic_subs:

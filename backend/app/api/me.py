@@ -9,19 +9,11 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.api.leagues import skip_reason_of
-from app.api.report import no_squad_yet
+from app.api.leagues import in_listed_order, league_ref
+from app.api.squad_run import read_squad_run
 from app.db import open_session
 from app.errors import ApiError
-from app.freshness import (
-    UpstreamDownDep,
-    compute_stale,
-    read_entry_history,
-    read_ingested_leagues,
-    read_run_history,
-    status_of,
-)
-from app.gameweeks import current_gameweek
+from app.freshness import UpstreamDownDep, read_ingested_gameweeks, status_of
 from app.models import (
     ChipName,
     ChipPlay,
@@ -34,19 +26,12 @@ from app.models import (
     MiniLeague,
     Player,
     PlayerGameweekSnapshot,
-    RunKind,
     Team,
 )
 from app.report.facts import LAST_GAMEWEEK, chips_available
-from app.schemas import Envelope, LeagueRef, LeaguesSummary, SquadPick, UtcDateTime
+from app.schemas import Envelope, LeaguesSummary, SquadPick, UtcDateTime
 
 router = APIRouter()
-
-LEAGUE_ORDER = [
-    LeagueEligibility.eligible,
-    LeagueEligibility.skipped_size,
-    LeagueEligibility.skipped_public,
-]
 
 
 class MeEntry(BaseModel):
@@ -87,22 +72,9 @@ class MeResponse(Envelope):
 async def get_me(request: Request, upstream_down: UpstreamDownDep) -> MeResponse:
     now = datetime.now(UTC).replace(microsecond=0)
     async with open_session(request.app.state.engine) as session:
-        current = await current_gameweek(session, now)
-        me = (await session.exec(select(Manager).where(Manager.is_me))).first()
-        entry = await read_entry_history(session, me.id if me else None)
-        run = entry.last_complete
-        if (
-            current == 0
-            or me is None
-            or run is None
-            or run.gameweek is None
-            or run.finished_at is None
-        ):
-            raise await no_squad_yet(session, entry, current, now)
-
-        # After a deadline the last squad is served until the new one is ingested. What comes next
-        # is counted from the deadline that has passed, whichever squad is served.
-        squad_gameweek = run.gameweek
+        squad = await read_squad_run(session, now, upstream_down=upstream_down)
+        me, current = squad.me, squad.current
+        # What comes next is counted from the deadline that has passed, whichever squad is served.
         next_gameweek = current + 1 if current < LAST_GAMEWEEK else None
         upcoming = await session.get(Gameweek, next_gameweek) if next_gameweek else None
         plays = await session.exec(
@@ -110,26 +82,17 @@ async def get_me(request: Request, upstream_down: UpstreamDownDep) -> MeResponse
         )
         chips_played = plays.all()
         windows = await session.exec(select(ChipWindow))
-        reference = (await read_run_history(session, RunKind.reference)).last_complete
-        stale = compute_stale(
-            [await read_entry_history(session, me.id, squad_gameweek)],
-            upstream_down=upstream_down,
-            now=now,
-            check_refresh=True,
-            awaited_since=run.finished_at if current > squad_gameweek else None,
-            bootstrap_fetched_at=reference.finished_at if reference else None,
-        )
         return MeResponse(
-            gameweek=squad_gameweek,
-            generated_at=run.finished_at,
-            status=status_of(stale, None),
+            gameweek=squad.gameweek,
+            generated_at=squad.finished_at,
+            status=status_of(squad.stale, None),
             partial=None,  # no league metrics are read
-            stale=stale,
-            squad_as_of_gameweek=squad_gameweek,
+            stale=squad.stale,
+            squad_as_of_gameweek=squad.gameweek,
             next_gameweek=next_gameweek,
             next_deadline_time=upcoming.deadline_time if upcoming else None,
-            entry=await _read_entry(session, me, squad_gameweek),
-            picks=await _read_squad(session, me.id, squad_gameweek),
+            entry=await _read_entry(session, me, squad.gameweek),
+            picks=await _read_squad(session, me.id, squad.gameweek),
             chips_available=chips_available(windows, chips_played, next_gameweek)
             if next_gameweek
             else [],
@@ -138,7 +101,7 @@ async def get_me(request: Request, upstream_down: UpstreamDownDep) -> MeResponse
                 for play in chips_played
             ],
             leagues=await read_leagues_summary(
-                session, squad_gameweek, request.app.state.settings.league_size_cap
+                session, squad.gameweek, request.app.state.settings.league_size_cap
             ),
         )
 
@@ -216,7 +179,7 @@ async def read_leagues_summary(
 ) -> LeaguesSummary:
     """Every stored league, and whether it has been ingested for `gameweek`."""
     leagues = (await session.exec(select(MiniLeague))).all()
-    ingested = await read_ingested_leagues(session, gameweek)
+    ingested = await read_ingested_gameweeks(session, up_to=gameweek)
     counts = Counter(league.eligibility for league in leagues)
     return LeaguesSummary(
         size_cap=size_cap,
@@ -224,17 +187,12 @@ async def read_leagues_summary(
         skipped_public_count=counts[LeagueEligibility.skipped_public],
         skipped_size_count=counts[LeagueEligibility.skipped_size],
         leagues=[
-            LeagueRef(
-                league_id=league.id,
-                name=league.name,
-                eligibility=league.eligibility,
-                size=league.size,
-                size_cap=size_cap,
-                skip_reason=skip_reason_of(league, size_cap),
-                analysed=league.eligibility == LeagueEligibility.eligible and league.id in ingested,
+            league_ref(
+                league,
+                size_cap,
+                analysed=league.eligibility == LeagueEligibility.eligible
+                and ingested.get(league.id) == gameweek,
             )
-            for league in sorted(
-                leagues, key=lambda league: (LEAGUE_ORDER.index(league.eligibility), league.id)
-            )
+            for league in in_listed_order(leagues)
         ],
     )

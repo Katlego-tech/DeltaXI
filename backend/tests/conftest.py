@@ -5,7 +5,7 @@ import os
 import socket
 import subprocess
 import sys
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -20,6 +20,8 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
 
+from app import __main__ as cli
+from app.cache import TtlCache
 from app.db import create_engine as create_async_engine
 from app.db import open_session
 from app.fpl_client import FplClient
@@ -159,3 +161,24 @@ async def db(engine: Engine, database_url: str) -> AsyncIterator[AsyncSession]:
     async with open_session(async_engine) as session:
         yield session
     await async_engine.dispose()
+
+
+@pytest.fixture
+def command(
+    environment: pytest.MonkeyPatch, redis: Redis, fpl: FakeFpl, clock: FakeClock
+) -> Callable[..., Awaitable[int]]:
+    """The command line for entry 1, with FPL and the clock replaced."""
+
+    def client(cache: TtlCache) -> FplClient:
+        return FplClient(
+            cache,
+            transport=httpx.MockTransport(fpl.handle),
+            monotonic=clock.monotonic,
+            sleep=clock.sleep,
+            now=clock.utc_now,
+        )
+
+    environment.setattr(cli, "FplClient", client)
+    environment.setattr(cli, "utc_now", clock.utc_now)
+    environment.setenv("DELTAXI_ENTRY_ID", "1")
+    return cli.run_command

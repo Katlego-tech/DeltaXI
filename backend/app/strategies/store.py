@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.freshness import read_ingested_leagues
+from app.freshness import read_ingested_gameweeks
 from app.metrics import MissingPicksError, NoPicksError, leader_comparison, league_metrics
 from app.models import (
     ChipPlay,
@@ -112,7 +112,8 @@ async def _read_leagues(
 
 async def read_eligible_leagues(session: AsyncSession, gameweek: int) -> Sequence[MiniLeague]:
     """The eligible leagues that have been ingested for `gameweek`, by id."""
-    ingested = await read_ingested_leagues(session, gameweek)
+    newest = await read_ingested_gameweeks(session, up_to=gameweek)
+    ingested = [league_id for league_id, ingested_for in newest.items() if ingested_for == gameweek]
     leagues = await session.exec(
         select(MiniLeague)
         .where(

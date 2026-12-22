@@ -7,11 +7,11 @@ from typing import Annotated, Protocol
 
 from fastapi import Depends, Request
 from sqlalchemy import ColumnElement
-from sqlmodel import col, select
+from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.metrics import LeagueMetrics
-from app.models import IngestionRun, RunKind, RunStatus
+from app.models import IngestionRun, LeagueEntry, RunKind, RunStatus
 from app.schemas import PartialInfo, PartialLeague, StaleInfo, StaleReason, Status
 
 # Twice the 12 h reference cadence: the scheduler has stopped without recording a failure.
@@ -99,16 +99,25 @@ async def read_league_history(session: AsyncSession, league_id: int, gameweek: i
     )
 
 
-async def read_ingested_leagues(session: AsyncSession, gameweek: int) -> set[int | None]:
-    """The leagues with a complete or partial run for `gameweek`."""
-    leagues = await session.exec(
-        select(IngestionRun.target_id).where(
-            IngestionRun.kind == RunKind.league,
-            IngestionRun.gameweek == gameweek,
-            col(IngestionRun.status).in_(INGESTED),
-        )
+async def read_ingested_gameweeks(session: AsyncSession, *, up_to: int) -> dict[int | None, int]:
+    """For each league, the newest gameweek until `up_to` with a complete or partial run and
+    stored standings. The run of a league that had grown past the cap ends without them.
+    """
+    standings = select(LeagueEntry.manager_id).where(
+        LeagueEntry.league_id == IngestionRun.target_id,
+        LeagueEntry.gameweek == IngestionRun.gameweek,
     )
-    return set(leagues)
+    newest = await session.exec(
+        select(IngestionRun.target_id, func.max(IngestionRun.gameweek))
+        .where(
+            IngestionRun.kind == RunKind.league,
+            col(IngestionRun.gameweek) <= up_to,
+            col(IngestionRun.status).in_(INGESTED),
+            standings.exists(),
+        )
+        .group_by(col(IngestionRun.target_id))
+    )
+    return {league_id: gameweek for league_id, gameweek in newest if gameweek is not None}
 
 
 def compute_stale(

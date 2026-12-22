@@ -14,6 +14,7 @@ from league_example import (
     NoFplCalls,
     add_league_run,
     add_mini_league,
+    add_standings,
     assert_envelope,
     assert_error,
     get,
@@ -58,6 +59,7 @@ NAMES = {
     9100: "Invented public league",
     9200: "Invented large league",
 }
+MY_STANDING = [{"manager_id": ME, "rank": 1, "total": 640}]
 
 
 def add_leagues(session: Session) -> None:
@@ -68,6 +70,7 @@ def add_leagues(session: Session) -> None:
     for league in session.exec(select(MiniLeague)):
         league.name = NAMES[league.id]
     session.commit()
+    add_standings(session, MY_STANDING)
     add_league_run(session)
 
 
@@ -193,6 +196,7 @@ async def test_leagues_are_ordered_and_counted(squad: Session) -> None:
     add_league_run(squad, RunStatus.running, league_id=800)
     add_league_run(squad, RunStatus.failed, league_id=800)
     add_mini_league(squad, 850, size=10)
+    add_standings(squad, MY_STANDING, league_id=850)
     add_league_run(squad, RunStatus.partial, league_id=850)
     add_league_run(squad, RunStatus.complete, league_id=9200)  # it grew past the cap since
     leagues = (await me())["leagues"]
