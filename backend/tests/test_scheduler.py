@@ -929,6 +929,47 @@ async def test_my_leagues_are_found_once_fpl_answers_again(
     assert await outcomes(db, RunKind.league) == ["failed", "complete", "complete"]
 
 
+@pytest.mark.parametrize("left", ["a refused squad", "no tries"])
+async def test_what_is_known_of_the_leagues_ends_with_the_gameweek(
+    db: AsyncSession,
+    start: Callable[..., Scheduler],
+    play: Play,
+    client: FplClient,
+    clock: FakeClock,
+    redis: Redis,
+    fpl: World,
+    left: str,
+) -> None:
+    refused = RIVAL_IDS[2]
+    fpl.leagues = {FIRST: [MINE, *RIVALS[2:5]]}
+    await killed_before_the_leagues(start(), fpl)
+    scheduler = start()
+    fpl.answers[f"entry/{ME}/"] = unavailable()
+    await play(scheduler, 10 if left == "a refused squad" else 120)
+    if left == "a refused squad":
+        fpl.answers = {picks_path(refused): httpx.Response(404)}
+        assert picks_path(refused) in await play(scheduler, 10)
+        assert await outcomes(db, RunKind.league) == ["failed", "partial"]
+    assert await play(scheduler, 60) == []  # what is known now stops every request
+
+    # The command line stores the next squad, so the scheduler has to ask for my leagues itself.
+    following = G + 1
+    mine = f"entry/{ME}/event/{following}/picks/"
+    fpl.answers = {mine: ok(recorded(f"picks_{ME}_gw{following}.json"))}
+    [deadline] = [
+        event["deadline_time"] for event in BOOTSTRAP["events"] if event["id"] == following
+    ]
+    move_to(clock, datetime.fromisoformat(deadline) + MINUTE)
+    cache = TtlCache(redis, monotonic=clock.monotonic)
+    await refresh_reference(db, client, cache, force=True, now=clock.utc_now)
+    assert (await refresh_entry(db, client, ME, size_cap=100, now=clock.utc_now)).status == (
+        RunStatus.complete
+    )
+    asked = await play(scheduler)
+    assert asked[:2] == [f"entry/{ME}/", standings_path(FIRST)]
+    assert f"entry/{refused}/event/{following}/picks/" in asked
+
+
 @pytest.mark.parametrize("kind", [RunKind.reference, RunKind.entry, RunKind.league])
 async def test_a_run_that_could_not_be_ended_is_failed_at_the_next_tick(
     db: AsyncSession,
