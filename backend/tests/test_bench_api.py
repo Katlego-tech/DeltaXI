@@ -5,6 +5,7 @@ recorded league of `test_recorded_league`, after an ANALYZE.
 """
 
 import json
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ from scripts.bench_api import (
     explain_routes,
     label_leagues,
     measure,
+    open_client,
     passed,
     percentile,
     read_plan,
@@ -141,7 +143,7 @@ class FakeApi:
         return httpx.Response(self.status.get(path, 200), json=self.bodies.get(path, {}))
 
     def client(self) -> httpx.Client:
-        return bench_api.open_client("http://api.test", httpx.MockTransport(self.handle))
+        return open_client("http://api.test", httpx.MockTransport(self.handle))
 
 
 ROUTES = {
@@ -210,8 +212,10 @@ def test_the_output_names_nobody(
     code, output = run_main(FakeApi(), monkeypatch, capsys, *args)
     assert code == 0
     assert "overview, league 1 (4 entries)" in output
-    for secret in ("Invented", "Synthetic", "Raya", "900", "102", "/api/v1/"):
-        assert secret not in output
+    for name in ("Invented", "Synthetic", "Raya", "/api/v1/"):
+        assert name not in output
+    for league_or_manager in (900, 102):  # not as the decimals of a time
+        assert not re.search(rf"(?<![\d.]){league_or_manager}(?!\d)", output)
 
 
 def test_json_output_can_be_read_back(
@@ -298,6 +302,7 @@ async def test_the_app_s_own_queries_are_explained(leagues: None, database_url: 
         assert query.scans
         for scan in query.scans:
             assert (scan.rows is None) == (scan.index is not None)
+    assert len({(query.sql, frozenset(query.scans)) for query in queries}) == len(queries)
 
 
 async def test_explaining_writes_nothing_and_never_calls_the_model(
