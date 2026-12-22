@@ -307,6 +307,22 @@ async def test_each_ingested_eligible_league_gets_a_row(
     assert [row["league_id"] for row in results[0].facts["leagues"]] == [9001, 9002]
 
 
+async def test_a_league_asset_without_a_player_view_leaves_a_trace(
+    rivals: None, session: Session, db: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Constructed: Isak, the only rank threat, has no snapshot for the gameweek."""
+    caplog.set_level("INFO", logger="app.strategies.store")
+    add_league(session, 9001, {RIVAL: 760, ME: 720})
+    drop_snapshot(session, ISAK)
+    row = (await refresh(db))[-1]
+    assert row.facts["rank_threats"] == []
+    [record] = [r for r in caplog.records if r.name == "app.strategies.store"]
+    assert (record.levelname, record.getMessage()) == (
+        "INFO",
+        f"league 9001: element {ISAK} is left out, it has no snapshot for gameweek {GW}",
+    )
+
+
 async def test_a_changed_league_stores_a_row_for_that_league_only(
     rivals: None, session: Session, db: AsyncSession
 ) -> None:
