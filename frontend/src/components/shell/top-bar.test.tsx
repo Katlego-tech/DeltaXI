@@ -67,7 +67,7 @@ describe("phone menu", () => {
     expect(button).toHaveAttribute("aria-expanded", "true");
     const menu = screen.getByRole("dialog", { name: "Menu" });
     expect(button).toHaveAttribute("aria-controls", menu.id);
-    const links = within(menu).getAllByRole("link");
+    const links = within(within(menu).getByRole("navigation", { name: "Main" })).getAllByRole("link");
     expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual(LINKS.map((link) => [...link]));
     expect(within(menu).getByText("GW13 deadline Tue 1 Dec, 18:30 UTC")).toBeInTheDocument();
 

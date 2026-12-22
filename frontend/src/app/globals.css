@@ -1,0 +1,170 @@
+@import "tailwindcss";
+
+/* DeltaXI tokens. Light only in v1; every name is a role, so a dark set can be added later. */
+:root {
+  /* shadcn/ui roles */
+  --background: #e0e9e3; /* the frame: top bar and the 8px around the sheet */
+  --foreground: #14201b;
+  --card: #ffffff; /* the sheet */
+  --card-foreground: #14201b;
+  --popover: #ffffff;
+  --popover-foreground: #14201b;
+  --primary: #14201b;
+  --primary-foreground: #ffffff;
+  --secondary: #eaf0ec;
+  --secondary-foreground: #14201b;
+  --muted: #f3f6f4;
+  --muted-foreground: #53615a;
+  --accent: #eaf0ec;
+  --accent-foreground: #14201b;
+  --destructive: #b01850;
+  --destructive-foreground: #ffffff;
+  --border: #d9e1dc;
+  --input: #b9c5be;
+  --ring: #0b6350;
+
+  /* DeltaXI roles */
+  --rule: #e9eeeb;
+  --mine: #0b6350; /* pine: in my favour */
+  --mine-soft: #dcece5;
+  --against: #b01850; /* cerise: against me */
+  --against-soft: #fae3ea;
+  --against-ink: #7f0f39;
+  --notice: #1f4a6b; /* steel: the condition of the data, never of football */
+  --notice-soft: #e2ecf4;
+  --neutral-mark: #9caaa3;
+  --fdr-1: #d3dcd7; /* fixture difficulty: harder is darker, and taller */
+  --fdr-2: #b0bdb6;
+  --fdr-3: #82918a;
+  --fdr-4: #4a5952;
+  --fdr-5: #14201b;
+
+  /* one family; its width axis is the voice */
+  --wide: 116%; /* titles and the wordmark */
+  --normal: 100%; /* reading text */
+  --narrow: 86%; /* table cells, figures, pills */
+  --fs-title: 26px;
+  --lh-title: 32px;
+
+  --sheet-inset: 8px;
+  --sheet-pad: 28px;
+  --bar: 52px;
+  --shadow-float: 0 8px 24px rgb(20 32 27 / 0.14), 0 1px 3px rgb(20 32 27 / 0.1);
+}
+
+@media (max-width: 900px) {
+  :root {
+    --sheet-inset: 0px;
+    --sheet-pad: 16px;
+    --fs-title: 23px;
+    --lh-title: 28px;
+  }
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-rule: var(--rule);
+  --color-mine: var(--mine);
+  --color-mine-soft: var(--mine-soft);
+  --color-against: var(--against);
+  --color-against-soft: var(--against-soft);
+  --color-against-ink: var(--against-ink);
+  --color-notice: var(--notice);
+  --color-notice-soft: var(--notice-soft);
+  --color-neutral-mark: var(--neutral-mark);
+  --color-fdr-1: var(--fdr-1);
+  --color-fdr-2: var(--fdr-2);
+  --color-fdr-3: var(--fdr-3);
+  --color-fdr-4: var(--fdr-4);
+  --color-fdr-5: var(--fdr-5);
+
+  --font-sans: var(--font-archivo-ext), var(--font-archivo), "Helvetica Neue", Arial, sans-serif;
+
+  --text-*: initial;
+  --text-title: var(--fs-title);
+  --text-title--line-height: var(--lh-title);
+  --text-lead: 18px;
+  --text-lead--line-height: 26px;
+  --text-section: 16px;
+  --text-section--line-height: 22px;
+  --text-reading: 15px;
+  --text-reading--line-height: 23px;
+  --text-body: 14px;
+  --text-body--line-height: 21px;
+  --text-small: 12px;
+  --text-small--line-height: 16px;
+
+  --radius-*: initial;
+  --radius-chip: 4px;
+  --radius-control: 6px;
+  --radius-sheet: 14px;
+
+  --shadow-*: initial;
+  --shadow-float: var(--shadow-float);
+
+  --breakpoint-*: initial;
+  --breakpoint-desk: 901px; /* below it the menu folds and rows stack */
+  --breakpoint-side: 1200px; /* side columns stand beside the main one */
+  --breakpoint-full: 1400px;
+}
+
+/* Text roles that change width as well as size. */
+@utility role-title {
+  @apply text-title font-bold tracking-[-0.015em];
+  font-stretch: var(--wide);
+}
+@utility role-section {
+  @apply text-section;
+  font-weight: 650;
+  font-stretch: 106%;
+}
+@utility narrow {
+  font-stretch: var(--narrow);
+}
+
+@layer base {
+  body {
+    @apply bg-background font-sans text-body text-foreground antialiased;
+    font-stretch: var(--normal);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+  button {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--mine);
+    color: #ffffff;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}
