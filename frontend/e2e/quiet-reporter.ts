@@ -19,6 +19,9 @@ export default class QuietReporter implements Reporter {
     if (result.status === test.expectedStatus) return;
     const steps = failedSteps(result.steps);
     for (const { title } of steps.filter(({ category }) => category === "test.step")) console.log(`  in: ${title}`);
+    if (result.errors.some(({ message }) => message?.includes("Executable doesn't exist"))) {
+      console.log("  no browser: run `npx playwright install chromium`, or set E2E_CHROME_PATH to a Chrome");
+    }
     for (const { location } of result.errors) {
       if (location) console.log(`  at: ${relative(this.root, location.file)}:${location.line}`);
     }
