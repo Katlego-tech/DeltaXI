@@ -262,8 +262,10 @@ async def test_nothing_ingested_is_404_and_never_zeros(
     assert message == "no data for league 900 gameweek 13"
 
 
-async def test_unknown_league(environment: pytest.MonkeyPatch) -> None:
-    assert_error(await get("/leagues/901/overview"), 404, "league_not_found", league_id=901)
+@pytest.mark.parametrize("league_id", [901, 2**31, 10**30])
+async def test_unknown_league(environment: pytest.MonkeyPatch, league_id: int) -> None:
+    response = await get(f"/leagues/{league_id}/overview")
+    assert_error(response, 404, "league_not_found", league_id=league_id)
 
 
 @pytest.mark.parametrize(

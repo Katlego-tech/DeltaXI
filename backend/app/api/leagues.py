@@ -42,6 +42,8 @@ from app.snapshots import compute_metrics, read_league_picks, read_my_id, read_s
 
 router = APIRouter()
 
+MAX_STORED_ID = 2**31 - 1  # a larger id fits no database column, so no league has it
+
 LeagueId = Annotated[int, Path(alias="id", ge=1)]
 RequestedGameweek = Annotated[int | None, Query(alias="gw", ge=1, le=38)]
 
@@ -104,7 +106,7 @@ def _skip_reason(league: MiniLeague, size_cap: int) -> str | None:
 
 async def _read_analysed_league(session: AsyncSession, league_id: int, size_cap: int) -> LeagueRef:
     """The league, or the error that says why it has no metrics."""
-    league = await session.get(MiniLeague, league_id)
+    league = await session.get(MiniLeague, league_id) if league_id <= MAX_STORED_ID else None
     if league is None:
         message = f"league {league_id} is not one of yours"
         raise ApiError("league_not_found", 404, message, {"league_id": league_id})
