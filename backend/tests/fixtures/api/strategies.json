@@ -1,0 +1,222 @@
+{
+  "gameweek": 13,
+  "squad_as_of_gameweek": 12,
+  "generated_at": "2026-11-29T19:52:10Z",
+  "status": "complete",
+  "partial": null,
+  "stale": null,
+  "leagues": {
+    "size_cap": 100,
+    "eligible_count": 0,
+    "skipped_public_count": 1,
+    "skipped_size_count": 1,
+    "leagues": [
+      {
+        "league_id": 9200,
+        "name": "Invented large league",
+        "eligibility": "skipped_size",
+        "size": 215,
+        "size_cap": 100,
+        "skip_reason": "skipped — 215 entries exceeds the cap of 100",
+        "analysed": false
+      },
+      {
+        "league_id": 9100,
+        "name": "Invented public league",
+        "eligibility": "skipped_public",
+        "size": 250000,
+        "size_cap": 100,
+        "skip_reason": "skipped — public league",
+        "analysed": false
+      }
+    ]
+  },
+  "strategies": [
+    {
+      "strategy_id": "template",
+      "title": "Template players",
+      "league_id": null,
+      "league_name": null,
+      "href": "/api/v1/strategies/template",
+      "available": true,
+      "unavailable_reason": null,
+      "status": "complete",
+      "partial": null,
+      "verdict": {
+        "strategy_id": "template",
+        "outcome": "consider_action",
+        "summary": "You own 7 of the 15 template players (selected_by_percent at least 25.0). You lack 8: Groß (49.9%), Calafiori (47.7%), N.Jackson (37.1%), Isak (29.6%), Evanilson (29.2%), Cherki (28.6%), Gabriel (27.1%), Konsa (25.1%).",
+        "fact_refs": [
+          "/threshold",
+          "/pool_size",
+          "/owned_count",
+          "/lacking_count",
+          "/lacking/0/web_name",
+          "/lacking/0/selected_by_percent",
+          "/lacking/1/web_name",
+          "/lacking/1/selected_by_percent",
+          "/lacking/2/web_name",
+          "/lacking/2/selected_by_percent",
+          "/lacking/3/web_name",
+          "/lacking/3/selected_by_percent",
+          "/lacking/4/web_name",
+          "/lacking/4/selected_by_percent",
+          "/lacking/5/web_name",
+          "/lacking/5/selected_by_percent",
+          "/lacking/6/web_name",
+          "/lacking/6/selected_by_percent",
+          "/lacking/7/web_name",
+          "/lacking/7/selected_by_percent"
+        ]
+      },
+      "facts_hash": "4e8442324c59fbe6c913656019a28377d1fec483fc3c3a4a97d2f38af5fc30c3",
+      "generated_at": "2026-11-29T19:52:10Z"
+    },
+    {
+      "strategy_id": "differentials",
+      "title": "Differentials",
+      "league_id": null,
+      "league_name": null,
+      "href": "/api/v1/strategies/differentials",
+      "available": true,
+      "unavailable_reason": null,
+      "status": "complete",
+      "partial": null,
+      "verdict": {
+        "strategy_id": "differentials",
+        "outcome": "on_track",
+        "summary": "Differentials you own (selected_by_percent at most 5.0): 4. Alysson (0.9%, form 7.0, next-5 average FDR 2.80); Rudoni (2.1%, form 5.8, next-5 average FDR 3.20); Branthwaite (2.2%, form 4.5, next-5 average FDR 2.60); Robertson (2.8%, form 5.5, next-5 average FDR 3.00).",
+        "fact_refs": [
+          "/threshold",
+          "/count",
+          "/next_window_gameweeks",
+          "/players/0/web_name",
+          "/players/0/selected_by_percent",
+          "/players/0/form",
+          "/players/0/next5_avg_fdr",
+          "/players/1/web_name",
+          "/players/1/selected_by_percent",
+          "/players/1/form",
+          "/players/1/next5_avg_fdr",
+          "/players/2/web_name",
+          "/players/2/selected_by_percent",
+          "/players/2/form",
+          "/players/2/next5_avg_fdr",
+          "/players/3/web_name",
+          "/players/3/selected_by_percent",
+          "/players/3/form",
+          "/players/3/next5_avg_fdr"
+        ]
+      },
+      "facts_hash": "89b5ac2b0a7fa6602a73c7642e3c14029c8d5d3ee7800f8bfa54cf85cd798d08",
+      "generated_at": "2026-11-29T19:52:10Z"
+    },
+    {
+      "strategy_id": "fixture_swings",
+      "title": "Fixture swings",
+      "league_id": null,
+      "league_name": null,
+      "href": "/api/v1/strategies/fixture_swings",
+      "available": true,
+      "unavailable_reason": null,
+      "status": "complete",
+      "partial": null,
+      "verdict": {
+        "strategy_id": "fixture_swings",
+        "outcome": "on_track",
+        "summary": "Teams swinging by at least 1.0 FDR: 1 (EVE, previous 5 average 3.60, next 5 average 2.60, change -1.00). Your players on the right side: Branthwaite, Tarkowski. On the wrong side: none.",
+        "fact_refs": [
+          "/threshold",
+          "/swings_count",
+          "/prev_window_gameweeks",
+          "/next_window_gameweeks",
+          "/swings/0/team_short_name",
+          "/swings/0/prev5_avg_fdr",
+          "/swings/0/next5_avg_fdr",
+          "/swings/0/delta",
+          "/right_side/0/web_name",
+          "/right_side/1/web_name"
+        ]
+      },
+      "facts_hash": "c051d36c0a7762748767746a85126d3fee47b1f60870c7a7783059fbcec4563d",
+      "generated_at": "2026-11-29T19:52:10Z"
+    },
+    {
+      "strategy_id": "captaincy",
+      "title": "Captaincy",
+      "league_id": null,
+      "league_name": null,
+      "href": "/api/v1/strategies/captaincy",
+      "available": true,
+      "unavailable_reason": null,
+      "status": "complete",
+      "partial": null,
+      "verdict": {
+        "strategy_id": "captaincy",
+        "outcome": "consider_action",
+        "summary": "Your GW12 captain Haaland ranks 8 of 11 options (3.8 expected points, selected by 75.4%). Top option: Alysson (7.0 expected points, selected by 0.9%).",
+        "fact_refs": [
+          "/squad_as_of_gameweek",
+          "/options_count",
+          "/captain/web_name",
+          "/captain/rank",
+          "/captain/ep_next",
+          "/captain/selected_by_percent",
+          "/captain/ineligible_reason",
+          "/options/0/web_name",
+          "/options/0/ep_next",
+          "/options/0/selected_by_percent"
+        ]
+      },
+      "facts_hash": "eea3dad34c2285a8efe197f73d3fff59e3e4f765b665994b4daf417278b0f9c8",
+      "generated_at": "2026-11-29T19:52:10Z"
+    },
+    {
+      "strategy_id": "chips",
+      "title": "Chip timing",
+      "league_id": null,
+      "league_name": null,
+      "href": "/api/v1/strategies/chips",
+      "available": true,
+      "unavailable_reason": null,
+      "status": "complete",
+      "partial": null,
+      "verdict": {
+        "strategy_id": "chips",
+        "outcome": "on_track",
+        "summary": "You have 4 chips available: 3xc, bboost, freehit, wildcard. No blank or double gameweek is scheduled up to gameweek 19.",
+        "fact_refs": [
+          "/chips_count",
+          "/chips_available/0/name",
+          "/chips_available/1/name",
+          "/chips_available/2/name",
+          "/chips_available/3/name",
+          "/scan_through_gameweek"
+        ]
+      },
+      "facts_hash": "4e1afc3e55821c3a1fdf9c83aff4d189cf7cb180a3945665ac56d127000d6a64",
+      "generated_at": "2026-11-29T19:52:10Z"
+    },
+    {
+      "strategy_id": "minileague",
+      "title": "Mini-league tactics",
+      "league_id": null,
+      "league_name": null,
+      "href": "/api/v1/strategies/minileague",
+      "available": true,
+      "unavailable_reason": null,
+      "status": "complete",
+      "partial": null,
+      "verdict": {
+        "strategy_id": "minileague",
+        "outcome": "needs_league_data",
+        "summary": "Mini-league tactics needs league data: no private league has been ingested yet.",
+        "fact_refs": [
+          "/missing/0"
+        ]
+      },
+      "facts_hash": "b1c4179c9a4b1fe8530fe23adc8de54bc5145c5e49e11e5f9d6a3b3433d8262b",
+      "generated_at": "2026-11-29T19:52:10Z"
+    }
+  ]
+}

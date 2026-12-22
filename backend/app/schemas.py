@@ -81,6 +81,11 @@ class ReportNarrative(NarrativeCommon):
     sentences: list[NarrativeSentence] | None
 
 
+class StrategyNarrative(NarrativeCommon):
+    explanation: list[NarrativeSentence] | None  # the strategy in general terms
+    application: list[NarrativeSentence] | None  # what it means for my squad
+
+
 class LeagueRef(BaseModel):
     league_id: int
     name: str

@@ -161,19 +161,19 @@ def compute_stale(
     )
 
 
+def partial_league(metrics: LeagueMetrics) -> PartialLeague:
+    return PartialLeague(
+        league_id=metrics.league_id,
+        n_entries=metrics.n_entries,
+        expected_entries=metrics.expected_entries,
+        missing_entry_ids=metrics.missing_entry_ids,
+        missing_count=len(metrics.missing_entry_ids),
+    )
+
+
 def partial_info(metrics: Iterable[LeagueMetrics]) -> PartialInfo | None:
     """Every partial league behind a payload, or None when all of them are complete."""
-    leagues = [
-        PartialLeague(
-            league_id=league.league_id,
-            n_entries=league.n_entries,
-            expected_entries=league.expected_entries,
-            missing_entry_ids=league.missing_entry_ids,
-            missing_count=len(league.missing_entry_ids),
-        )
-        for league in metrics
-        if league.status == "partial"
-    ]
+    leagues = [partial_league(league) for league in metrics if league.status == "partial"]
     return PartialInfo(leagues=leagues) if leagues else None
 
 
