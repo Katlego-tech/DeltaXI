@@ -43,11 +43,16 @@ async def running(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
 
 
 @pytest.fixture(scope="session")
-def database_url() -> Iterator[str]:
+def postgres() -> Iterator[PostgresContainer]:
     with PostgresContainer("postgres:18.6", driver="psycopg") as postgres:
-        url = postgres.get_connection_url()
-        run_alembic(url, "upgrade", "head")
-        yield url
+        yield postgres
+
+
+@pytest.fixture(scope="session")
+def database_url(postgres: PostgresContainer) -> str:
+    url = postgres.get_connection_url()
+    run_alembic(url, "upgrade", "head")
+    return url
 
 
 @pytest.fixture(scope="session")

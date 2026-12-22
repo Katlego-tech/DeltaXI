@@ -1,8 +1,9 @@
 """Settings come from defaults and environment variables alone."""
 
 import pytest
-from app.config import Settings
 from pydantic import ValidationError
+
+from app.config import Settings
 
 
 @pytest.fixture(autouse=True)

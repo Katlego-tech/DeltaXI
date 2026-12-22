@@ -6,12 +6,13 @@ from typing import Annotated
 
 import httpx
 import pytest
-from app.db import SessionDep
-from app.errors import ApiError
-from app.main import create_app
 from conftest import running
 from fastapi import FastAPI, HTTPException, Path, Query
 from sqlalchemy import text
+
+from app.db import open_session
+from app.errors import ApiError
+from app.main import create_app
 
 ORIGIN = "http://localhost:3000"
 
@@ -36,13 +37,15 @@ def add_failing_routes(app: FastAPI) -> None:
         raise HTTPException(418, "outside the contract")
 
     @app.get("/test/database")
-    async def database(session: SessionDep) -> None:
-        await session.connection()
+    async def database() -> None:
+        async with open_session(app.state.engine) as session:
+            await session.connection()
 
     @app.get("/test/bad-sql")
-    async def bad_sql(session: SessionDep) -> None:
-        connection = await session.connection()
-        await connection.execute(text("SELECT * FROM missing_table"))
+    async def bad_sql() -> None:
+        async with open_session(app.state.engine) as session:
+            connection = await session.connection()
+            await connection.execute(text("SELECT * FROM missing_table"))
 
 
 @pytest.fixture

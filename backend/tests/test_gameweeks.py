@@ -4,11 +4,12 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from app.gameweeks import current_gameweek, next_deadline
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlmodel import Session
 from sqlmodel.ext.asyncio.session import AsyncSession
 from test_health import add_gameweek
+
+from app.gameweeks import current_gameweek, next_deadline
 
 FIRST = datetime(2026, 8, 14, 17, 30, tzinfo=UTC)
 SECOND = FIRST + timedelta(days=7)

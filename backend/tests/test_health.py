@@ -12,12 +12,15 @@ from typing import Any
 
 import httpx
 import pytest
-from app.api.health import HealthResponse
-from app.freshness import read_upstream_down
-from app.main import create_app
-from app.models import Gameweek, IngestionRun, RunKind, RunStatus
 from conftest import running
 from sqlmodel import Session
+from testcontainers.community.postgres import PostgresContainer
+
+from app.api.health import HealthResponse
+from app.freshness import read_upstream_down, status_of
+from app.main import create_app
+from app.models import Gameweek, IngestionRun, RunKind, RunStatus
+from app.schemas import PartialInfo, StaleInfo
 
 HEALTH = "/api/v1/health"
 NEVER_RUN = {
@@ -193,6 +196,24 @@ async def test_database_that_never_answers_is_down(environment: pytest.MonkeyPat
     assert elapsed < 5
 
 
+async def test_database_that_freezes_under_an_open_connection_is_down(
+    environment: pytest.MonkeyPatch, postgres: PostgresContainer
+) -> None:
+    async with running(create_app()) as client:
+        assert (await client.get(HEALTH)).json()["db"] == "ok"  # leaves a connection in the pool
+        postgres.get_wrapped_container().pause()
+        try:
+            started = time.monotonic()
+            frozen = await client.get(HEALTH)
+            elapsed = time.monotonic() - started
+        finally:
+            postgres.get_wrapped_container().unpause()
+        assert frozen.status_code == 503
+        assert frozen.json()["db"] == "down"
+        assert elapsed < 5
+        assert (await client.get(HEALTH)).json()["db"] == "ok"
+
+
 async def test_both_down(environment: pytest.MonkeyPatch, closed_port: int) -> None:
     environment.setenv("DELTAXI_DATABASE_URL", f"postgresql+psycopg://127.0.0.1:{closed_port}/x")
     environment.setenv("DELTAXI_REDIS_URL", f"redis://127.0.0.1:{closed_port}/0")
@@ -307,3 +328,12 @@ async def test_gameweek_is_the_last_one_past_its_deadline(
 def test_design_example_round_trips() -> None:
     example: dict[str, Any] = json.loads(EXAMPLE.read_text())
     assert HealthResponse.model_validate(example).model_dump(mode="json") == example
+
+
+def test_status_is_the_worst_that_applies() -> None:
+    moment = datetime(2026, 11, 29, 19, 55, tzinfo=UTC)
+    stale = StaleInfo(reason="upstream_down", since=moment, age_seconds=0, last_error=None)
+    partial = PartialInfo(leagues=[])
+    assert status_of(None, None) == "complete"
+    assert status_of(None, partial) == "partial"
+    assert status_of(stale, partial) == "stale"
