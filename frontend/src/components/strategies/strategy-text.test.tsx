@@ -82,6 +82,13 @@ describe("cited facts", () => {
     expect(within(meaning()).getAllByRole("listitem")).toHaveLength(application!.length);
   });
 
+  it("marks the two gameweeks of the head, which Claude cites without the strategy's own path", async () => {
+    await cite("/gameweek", "/squad_as_of_gameweek");
+    const head = screen.getByRole("heading", { level: 1 }).parentElement!;
+    expect(cited().filter((element) => head.contains(element)).map((element) => element.textContent)).toEqual(["13", "GW12"]);
+    expect(within(meaning()).getAllByRole("listitem")).toHaveLength(1);
+  });
+
   it("finds my captain's values in the captain's row", async () => {
     await cite(`${at}/captain/rank`, `${at}/captain/ep_next`);
     const row = screen.getByRole("link", { name: "Haaland" }).closest("tr")!;

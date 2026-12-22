@@ -73,6 +73,15 @@ describe("cited facts", () => {
     expect(cited()).toEqual([fact("/squad/players/504/fixtures/1")]);
   });
 
+  it("marks the two gameweeks of the head, which Claude cites without /squad", async () => {
+    await showReport(
+      withNarrative({ sentences: [{ ...sentences[0]!, fact_refs: ["/gameweek", "/squad_as_of_gameweek"] }] }),
+    );
+    await userEvent.click(show(0));
+    expect(cited().map((element) => element.textContent)).toEqual(["13", "GW12"]);
+    expect(within(summary()).getAllByRole("listitem")).toHaveLength(1);
+  });
+
   it("lists a cited value that is nowhere on the screen", async () => {
     await showReport(
       withNarrative({

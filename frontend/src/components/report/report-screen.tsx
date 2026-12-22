@@ -28,8 +28,15 @@ export function ReportScreen({ gw }: { gw: string | null }) {
     return (
       <>
         <DataBanners stale={report.stale} partial={report.partial} gameweek={squad_as_of_gameweek} />
-        <PageHead title={`Gameweek ${report.gameweek} report`} stamp={`Facts built ${timestamp(report.generated_at)}`}>
-          <SquadAsOf gameweek={squad_as_of_gameweek} />
+        <PageHead
+          title={
+            <>
+              Gameweek <span data-fact="/gameweek /squad/gameweek">{report.gameweek}</span> report
+            </>
+          }
+          stamp={`Facts built ${timestamp(report.generated_at)}`}
+        >
+          <SquadAsOf gameweek={squad_as_of_gameweek} at="/squad_as_of_gameweek /squad/squad_as_of_gameweek" />
         </PageHead>
         <Brief>
           <ReportSummary report={report} paused={paused} onCheckAgain={checkAgain} />

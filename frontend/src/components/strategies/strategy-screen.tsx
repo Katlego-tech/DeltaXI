@@ -62,14 +62,14 @@ export function StrategyScreen({ id, leagueId }: StrategyScreenProps) {
         title={
           <>
             {title}
-            {league && ` in ${league.name}`}, gameweek <span data-fact={`${at}/gameweek`}>{gameweek}</span>
+            {league && ` in ${league.name}`}, gameweek <span data-fact={`/gameweek ${at}/gameweek`}>{gameweek}</span>
           </>
         }
         stamp={`Checked ${timestamp(data.generated_at)}`}
       >
         <SquadAsOf
           gameweek={squad_as_of_gameweek}
-          at={`${at}/squad_as_of_gameweek /squad/squad_as_of_gameweek`}
+          at={`/squad_as_of_gameweek ${at}/squad_as_of_gameweek /squad/squad_as_of_gameweek`}
         />
       </PageHead>
       <VerdictLine verdict={data.verdict} />
