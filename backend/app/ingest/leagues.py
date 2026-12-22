@@ -4,6 +4,7 @@ import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
+from uuid import UUID
 
 from redis.asyncio import Redis
 from sqlmodel import col, select
@@ -44,6 +45,7 @@ PUBLIC, PRIVATE = "s", "x"
 NO_PICKS = "no_picks"  # FPL has none for the entry
 SUBSTITUTED = "substituted"
 NOTHING_STORED = "no picks of any other entry could be stored: "
+TRIED_BEFORE = "they failed earlier"
 FAILURES_IN_A_ROW = 3  # then FPL is taken to be down, and the rest is not asked for
 
 
@@ -110,12 +112,14 @@ async def discover_leagues(
 
 @dataclass
 class LeaguePass:
-    """What one pass over the leagues has done so far."""
+    """What one pass over the leagues has done so far, and what it knew before."""
 
     runs: list[IngestionRun] = field(default_factory=list[IngestionRun])
     refused: list[StandingsNotStored] = field(default_factory=list[StandingsNotStored])
     failed: set[int] = field(default_factory=set[int])  # entries, not tried again
     restored: set[int] = field(default_factory=set[int])  # entries, stored with `force`
+    refused_for_good: set[int] = field(default_factory=set[int])  # entries, of the failed ones
+    created: set[UUID] = field(default_factory=set[UUID])  # the ids of the runs, open ones too
 
 
 def require_live(events: Iterable[Event], gw: int, now: datetime) -> Event:
@@ -146,18 +150,20 @@ async def ingest_leagues(
     *,
     size_cap: int,
     force: bool = False,
+    this_pass: LeaguePass | None = None,
     now: Callable[[], datetime] = utc_now,
 ) -> LeaguePass:
     """One pass over the eligible ones of `leagues`, the smallest first.
 
-    A league that is refused for want of stored standings does not stop the others.
+    A league that is refused for want of stored standings does not stop the others. `this_pass` is
+    given to leave out entries that are known to fail, or to have what was done after an error.
     """
     eligible = [
         (league.size, league.id)
         for league in leagues
         if league.eligibility == LeagueEligibility.eligible
     ]
-    this_pass = LeaguePass()
+    this_pass = this_pass or LeaguePass()
     for _, league_id in sorted(eligible):
         try:
             run = await ingest_league(
@@ -217,9 +223,16 @@ async def ingest_league(
         members = await read_standing_entries(session, gw, league_id)
         if not members:
             raise StandingsNotStored(gw, league_id)
-    run = await create_run(session, RunKind.league, target_id=league_id, gameweek=gw, now=started)
     this_pass = this_pass or LeaguePass()
-    tried_before = this_pass.failed
+    run = await create_run(
+        session,
+        RunKind.league,
+        target_id=league_id,
+        gameweek=gw,
+        now=started,
+        created=this_pass.created,
+    )
+    tried_before, refused_for_good = this_pass.failed, this_pass.refused_for_good
     restored_now: list[int] = []
     stored_now: list[int] = []
 
@@ -237,7 +250,7 @@ async def ingest_league(
         rivals = [entry_id for entry_id in entries if entry_id != me]
         stored = await _read_stored(session, gw, rivals)
         failed: list[int] = []
-        reason = "they failed earlier in this pass"
+        reason = TRIED_BEFORE
         may_change: str | None = None  # the last reason that another try could remove
         failures_in_a_row = 0
         for rival in rivals:
@@ -245,8 +258,10 @@ async def ingest_league(
                 continue
             if refused or rival in tried_before or failures_in_a_row == FAILURES_IN_A_ROW:
                 failed.append(rival)
-                if not refused and rival in tried_before:
-                    may_change = may_change or reason
+                if refused:
+                    refused_for_good.add(rival)
+                elif rival in tried_before:
+                    may_change = may_change or TRIED_BEFORE
                 continue
             try:
                 picks = await client.get_entry_picks(rival, gw)
@@ -260,12 +275,15 @@ async def ingest_league(
                 await session.commit()
             except FplNotFound:  # that is an answer, not an outage
                 reason = NO_PICKS
+                refused_for_good.add(rival)
             except FplError as error:
                 failures_in_a_row += 1
                 reason = may_change = str(error)
             except RunFailed as error:
                 reason = str(error)
-                if not reason.startswith(SUBSTITUTED):
+                if reason.startswith(SUBSTITUTED):
+                    refused_for_good.add(rival)
+                else:
                     may_change = reason
             else:
                 stored_now.append(rival)

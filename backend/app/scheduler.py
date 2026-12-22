@@ -13,9 +13,10 @@ import traceback
 from collections import defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from itertools import takewhile
+from uuid import UUID
 
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -37,7 +38,7 @@ from app.freshness import INGESTED
 from app.gameweeks import current_gameweek
 from app.ingest import RunInProgress
 from app.ingest.entry import refresh_entry
-from app.ingest.leagues import discover_leagues, ingest_leagues, is_refused_for_good
+from app.ingest.leagues import LeaguePass, discover_leagues, ingest_leagues, is_refused_for_good
 from app.ingest.reference import refresh_reference
 from app.ingest.runs import ACTIVE, fail_interrupted_runs, utc_now
 from app.models import (
@@ -49,7 +50,7 @@ from app.models import (
     RunStatus,
     StrategyResult,
 )
-from app.report.facts import LAST_GAMEWEEK, IncompleteData
+from app.report.facts import LAST_GAMEWEEK, IncompleteData, NoSquadYet
 from app.snapshots import refresh_report
 from app.strategies import Thresholds
 from app.strategies.store import refresh_strategies
@@ -80,10 +81,13 @@ class _GoLive:
     reference_from: datetime  # older reference data does not belong to this deadline
 
 
-@dataclass(frozen=True)
-class _MyLeagues:
+@dataclass
+class _Leagues:
     gameweek: int
-    ids: frozenset[int]  # a league I have left stays stored, so the database cannot tell
+    mine: frozenset[int] | None = None  # a league I have left stays stored, so only FPL can tell
+    tries: int = 0  # at asking FPL which are mine
+    last_try: datetime | None = None  # when it ended
+    refused: set[int] = field(default_factory=set[int])  # entries, for reasons that will not change
 
 
 class Scheduler:
@@ -109,7 +113,8 @@ class Scheduler:
         self._sleep = sleep
         self._polling: _Polling | None = None
         self._golive: _GoLive | None = None
-        self._my_leagues: _MyLeagues | None = None
+        self._leagues = _Leagues(gameweek=0)
+        self._own_runs: set[UUID] = set()  # those of the last tick, or since one could not end
         self._facts_built = False  # since the start: the thresholds may have changed
 
     async def run(self) -> None:
@@ -143,6 +148,7 @@ class Scheduler:
         if me is None:
             return
         async with open_session(self._engine) as session:
+            await self._fail_own_open_runs(session)
             await self._refresh_reference_if_due(session, me)
             gameweek = await current_gameweek(session, self._now())
             if gameweek == 0:
@@ -157,9 +163,14 @@ class Scheduler:
             if just_done:
                 await self._log_an_overrun(session, gameweek)
         if gameweek < LAST_GAMEWEEK:
-            # Its own session: an upsert does not refresh what a session has already read.
             async with open_session(self._engine) as session:
                 await self._build_facts_if_due(session, me, gameweek)
+
+    async def _fail_own_open_runs(self, session: AsyncSession) -> None:
+        """Ticks do not overlap, so a run of an earlier one that is open has lost its end."""
+        if self._own_runs:
+            await fail_interrupted_runs(session, now=self._now(), only=self._own_runs)
+            self._own_runs.clear()
 
     # --- Reference data ---
 
@@ -174,11 +185,19 @@ class Scheduler:
         if self._golive and self._golive.gameweek == gameweek:
             # The refresh that belongs to the deadline has its own retries.
             runs = [run for run in runs if run.started_at >= self._golive.at]
-        if _may_run(runs, now):
+        # It never stops for good: without new reference data the gameweek may never advance.
+        if _may_run(runs, now, afterwards_every=REFERENCE_MAX_AGE):
             await self._refresh_reference(session, force=force)
 
     async def _refresh_reference(self, session: AsyncSession, *, force: bool) -> None:
-        await refresh_reference(session, self._client, self._cache, force=force, now=self._now)
+        await refresh_reference(
+            session,
+            self._client,
+            self._cache,
+            force=force,
+            now=self._now,
+            created=self._own_runs,
+        )
 
     async def _is_reference_old(self, session: AsyncSession, now: datetime) -> bool:
         """Also when another process has cached a newer body than the one that is stored."""
@@ -229,10 +248,11 @@ class Scheduler:
             size_cap=self._settings.league_size_cap,
             now=self._now,
             discovered=leagues,
+            created=self._own_runs,
         )
         if run.status != RunStatus.complete:
             return False
-        self._my_leagues = _MyLeagues(gameweek, frozenset(league.id for league in leagues))
+        self._known_leagues(gameweek).mine = frozenset(league.id for league in leagues)
         return True
 
     async def _is_live(self, me: int, gameweek: int) -> bool:
@@ -248,7 +268,7 @@ class Scheduler:
         return True
 
     def _may_poll(self, gameweek: int) -> bool:
-        """Whether a request outside any run may be sent now. If so, it counts as sent."""
+        """Whether FPL may be asked for my squad now. If so, it counts as asked."""
         now = self._now()
         polling = self._polling
         if polling is None or polling.gameweek != gameweek:
@@ -282,32 +302,63 @@ class Scheduler:
     # --- Leagues ---
 
     async def _ingest_due_leagues(self, session: AsyncSession, me: int, gameweek: int) -> None:
-        due = await _read_due_leagues(session, gameweek, self._now())
+        known = self._known_leagues(gameweek)
+        due = await _read_due_leagues(session, gameweek, self._now(), known.refused)
         if not due or not await self._has_bootstrap():
             return
-        size_cap = self._settings.league_size_cap
-        if self._my_leagues is None or self._my_leagues.gameweek != gameweek:
-            if not self._may_poll(gameweek):
+        if known.mine is None:
+            known.mine = await self._find_my_leagues(session, me, known)
+            if known.mine is None:
                 return
-            try:
-                found = await discover_leagues(
-                    session, self._client, me, size_cap=size_cap, now=self._now()
-                )
-            except FplError as error:
-                logger.warning("scheduler: cannot ask for the leagues: %s", error)
-                return
-            await session.commit()
-            self._my_leagues = _MyLeagues(gameweek, frozenset(league.id for league in found))
-            due = await _read_due_leagues(session, gameweek, self._now())
-        mine = [league for league in due if league.id in self._my_leagues.ids]
+            due = await _read_due_leagues(session, gameweek, self._now(), known.refused)
         await ingest_leagues(
-            session, self._client, self._redis, mine, gameweek, size_cap=size_cap, now=self._now
+            session,
+            self._client,
+            self._redis,
+            [league for league in due if league.id in known.mine],
+            gameweek,
+            size_cap=self._settings.league_size_cap,
+            # The sets are shared, so an error halfway loses nothing.
+            this_pass=LeaguePass(
+                failed=set(known.refused),
+                refused_for_good=known.refused,
+                created=self._own_runs,
+            ),
+            now=self._now,
         )
+
+    def _known_leagues(self, gameweek: int) -> _Leagues:
+        if self._leagues.gameweek != gameweek:
+            self._leagues = _Leagues(gameweek)
+        return self._leagues
+
+    async def _find_my_leagues(
+        self, session: AsyncSession, me: int, known: _Leagues
+    ) -> frozenset[int] | None:
+        """Needed after a restart. None when FPL may not be asked now, or does not answer."""
+        waited = known.last_try is None or self._now() - known.last_try >= RETRY_AFTER
+        if known.tries == MAX_RETRIES or not waited:
+            return None
+        known.tries += 1
+        try:
+            found = await discover_leagues(
+                session,
+                self._client,
+                me,
+                size_cap=self._settings.league_size_cap,
+                now=self._now(),
+            )
+            await session.commit()
+        except FplError as error:
+            logger.warning("scheduler: cannot ask for the leagues: %s", error)
+            return None
+        finally:
+            known.last_try = self._now()
+        return frozenset(league.id for league in found)
 
     # --- Facts ---
 
     async def _build_facts_if_due(self, session: AsyncSession, me: int, gameweek: int) -> None:
-        """Build the report and the strategies for the next gameweek from what is stored."""
         reference = await _read_last_complete(session, RunKind.reference)
         entry = await _read_last_complete(session, RunKind.entry, me, gameweek)
         if reference is None or entry is None:
@@ -319,21 +370,42 @@ class Scheduler:
             return
 
         thresholds = Thresholds.from_settings(self._settings)
-        advised, now = gameweek + 1, self._now()
         try:
-            await refresh_report(
-                session, me, advised, tough_run_fdr=thresholds.tough_run_fdr, generated_at=now
-            )
-            await refresh_strategies(session, me, advised, thresholds=thresholds, generated_at=now)
+            await build_facts(session, me, gameweek, thresholds, now=self._now())
         except IncompleteData as error:
-            logger.warning("no report for gameweek %s: %s", advised, error)
-            newest.error = str(error)  # the report endpoint reads it from here
+            logger.warning("no report for gameweek %s: %s", gameweek + 1, error)
         else:
-            for run in (reference, entry):
-                if _is_incomplete(run):
-                    run.error = None
             self._facts_built = True
+
+
+async def build_facts(
+    session: AsyncSession, me: int, gameweek: int, thresholds: Thresholds, *, now: datetime
+) -> None:
+    """The facts step: store the report and the strategies for the gameweek after `gameweek`.
+
+    The commands take this step too. `session` is a new one: an upsert does not refresh what a
+    session has already read. Raises `NoSquadYet` without a complete entry run for `gameweek`, or
+    `IncompleteData` once its text is stored on the newer run, where the report endpoint reads it.
+    """
+    entry = await _read_last_complete(session, RunKind.entry, me, gameweek)
+    if entry is None:
+        raise NoSquadYet(f"the squad of gameweek {gameweek} is not stored")
+    reference = await _read_last_complete(session, RunKind.reference)
+    runs = [run for run in (reference, entry) if run is not None]
+    advised = gameweek + 1
+    try:
+        await refresh_report(
+            session, me, advised, tough_run_fdr=thresholds.tough_run_fdr, generated_at=now
+        )
+        await refresh_strategies(session, me, advised, thresholds=thresholds, generated_at=now)
+    except IncompleteData as error:
+        max(runs, key=_finished_at).error = str(error)
         await session.commit()
+        raise
+    for run in runs:
+        if _is_incomplete(run):
+            run.error = None
+    await session.commit()
 
 
 @asynccontextmanager
@@ -349,8 +421,13 @@ async def running_scheduler(scheduler: Scheduler) -> AsyncIterator[None]:
 # --- What the runs say ---
 
 
-def _may_run(runs: Sequence[IngestionRun], now: datetime) -> bool:
-    """Whether a stage with these runs, the newest first, may start again."""
+def _may_run(
+    runs: Sequence[IngestionRun], now: datetime, *, afterwards_every: timedelta | None = None
+) -> bool:
+    """Whether a stage with these runs, the newest first, may start again.
+
+    Once the retries are used up it may not, or only `afterwards_every` so often.
+    """
     if not runs:
         return True
     if runs[0].status in ACTIVE:
@@ -358,17 +435,20 @@ def _may_run(runs: Sequence[IngestionRun], now: datetime) -> bool:
     failures = list(takewhile(lambda run: run.status == RunStatus.failed, runs))
     if not failures:
         return True
-    return len(failures) <= MAX_RETRIES and now - _finished_at(failures[0]) >= RETRY_AFTER
+    pause = RETRY_AFTER if len(failures) <= MAX_RETRIES else afterwards_every
+    return pause is not None and now - _finished_at(failures[0]) >= pause
 
 
 def _is_complete(runs: Sequence[IngestionRun]) -> bool:
     return any(run.status == RunStatus.complete for run in runs)
 
 
-def _is_league_due(runs: Sequence[IngestionRun], now: datetime) -> bool:
+def _is_league_due(runs: Sequence[IngestionRun], now: datetime, refused: set[int]) -> bool:
     if not runs:
         return True
     newest = runs[0]
+    if newest.failed_entry_ids and refused.issuperset(newest.failed_entry_ids):
+        return False
     if newest.status == RunStatus.partial:
         tried = sum(run.status == RunStatus.partial for run in runs)
         return tried == 1 and now - _finished_at(newest) >= RETRY_AFTER
@@ -422,9 +502,12 @@ async def _read_last_complete(
 
 
 async def _read_due_leagues(
-    session: AsyncSession, gameweek: int, now: datetime
+    session: AsyncSession, gameweek: int, now: datetime, refused: set[int]
 ) -> list[MiniLeague]:
-    """The eligible leagues that have yet to be ingested for the gameweek, or may be again."""
+    """The eligible leagues that have yet to be ingested for the gameweek, or may be again.
+
+    `refused` are the entries that FPL is known to have no squad for, whenever it is asked.
+    """
     runs: defaultdict[int | None, list[IngestionRun]] = defaultdict(list)
     newest_first = (
         select(IngestionRun)
@@ -437,7 +520,7 @@ async def _read_due_leagues(
         select(MiniLeague).where(MiniLeague.eligibility == LeagueEligibility.eligible),
         execution_options={"populate_existing": True},
     )
-    return [league for league in eligible if _is_league_due(runs[league.id], now)]
+    return [league for league in eligible if _is_league_due(runs[league.id], now, refused)]
 
 
 async def _has_newer_rows(

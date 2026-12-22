@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterable
 from datetime import datetime
+from uuid import UUID
 
 from sqlmodel import SQLModel, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -47,10 +48,12 @@ async def refresh_reference(
     *,
     force: bool = False,
     now: Callable[[], datetime] = utc_now,
+    created: set[UUID] | None = None,
 ) -> IngestionRun:
     """Store what FPL says about players, teams, gameweeks and fixtures, or nothing at all.
 
-    `session` comes from `open_session` and has nothing pending. Raises `RunInProgress`.
+    The id of the run is added to `created`. `session` comes from `open_session` and has nothing
+    pending. Raises `RunInProgress`.
     """
     has_fixtures = (await session.exec(select(Fixture.id).limit(1))).first() is not None
     run = await create_run(
@@ -59,6 +62,7 @@ async def refresh_reference(
         target_id=None,
         gameweek=await current_gameweek(session, now()) or None,
         now=now(),
+        created=created,
     )
     fixtures_fetched_at: datetime | None = None
 

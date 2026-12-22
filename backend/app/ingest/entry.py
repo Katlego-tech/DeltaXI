@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import datetime
+from uuid import UUID
 
 from sqlmodel import col, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -44,10 +45,12 @@ async def refresh_entry(
     size_cap: int,
     now: Callable[[], datetime] = utc_now,
     discovered: list[MiniLeague] | None = None,
+    created: set[UUID] | None = None,
 ) -> IngestionRun:
     """Store the squad `entry_id` had at the last deadline, or nothing at all.
 
     The leagues the entry is in now are added to `discovered`; they are stored if the run completes.
+    The id of the run is added to `created`.
 
     `session` comes from `open_session` and has nothing pending. Raises `GameweekNotLive` before
     the season's first deadline, and `RunInProgress`.
@@ -57,7 +60,14 @@ async def refresh_entry(
     if gameweek is None:
         raise GameweekNotLive(None)
     has_squad = await _has_squad(session, entry_id, gameweek)
-    run = await create_run(session, RunKind.entry, target_id=entry_id, gameweek=gameweek, now=now())
+    run = await create_run(
+        session,
+        RunKind.entry,
+        target_id=entry_id,
+        gameweek=gameweek,
+        now=now(),
+        created=created,
+    )
 
     async def work() -> None:
         try:
