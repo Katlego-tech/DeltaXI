@@ -1,15 +1,18 @@
 """The lineup a manager set at the deadline, from the picks FPL shows after the gameweek."""
 
+from collections.abc import Mapping
+
 from app.fpl_client import EntryPicksResponse, Pick
 from app.ingest.runs import RunFailed
-from app.models import ChipName
+from app.models import ChipName, Position
 
 STARTERS = 11  # slots 1 to 11 start, 12 to 15 are the bench
 
 
-def deadline_lineup(response: EntryPicksResponse) -> list[Pick]:
+def deadline_lineup(response: EntryPicksResponse, positions: Mapping[int, Position]) -> list[Pick]:
     """The picks with FPL's automatic substitutions undone, in the order FPL sent them.
 
+    `positions` holds the playing position of every pick, by element id.
     Raises `RunFailed` when the substitutions and the picks contradict each other.
     """
     sent = {pick.element: pick.position for pick in response.picks}
@@ -24,6 +27,13 @@ def deadline_lineup(response: EntryPicksResponse) -> list[Pick]:
             raise _mismatch()
         slots[substitution.element_in], slots[substitution.element_out] = went_out, came_in
         substituted |= pair
+
+    # FPL numbers the starters by playing position, and again after a substitution.
+    starters = sorted(
+        (element for element in slots if slots[element] <= STARTERS), key=slots.__getitem__
+    )
+    starters.sort(key=positions.__getitem__)  # stable
+    slots.update({element: slot for slot, element in enumerate(starters, start=1)})
 
     captains = [pick.element for pick in response.picks if pick.is_captain]
     vice_captains = [pick.element for pick in response.picks if pick.is_vice_captain]

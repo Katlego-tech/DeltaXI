@@ -31,6 +31,7 @@ from app.models import (
     ManagerGameweek,
     ManagerTransfer,
     Player,
+    Position,
     RunKind,
     RunStatus,
 )
@@ -72,8 +73,7 @@ async def refresh_entry(
                 reason = f"picks for gameweek {gameweek} are not yet available from FPL"
                 raise RunFailed(reason) from error
             transfers = await client.get_entry_transfers(entry_id)
-            lineup = deadline_lineup(picks)
-            await _require_players(session, lineup)
+            lineup = deadline_lineup(picks, await _positions(session, picks))
 
         await _store_manager(session, entry, now())
         with known_values():
@@ -108,12 +108,16 @@ async def _has_squad(session: AsyncSession, entry_id: int, gameweek: int) -> boo
     return (await session.exec(pick.limit(1))).first() is not None
 
 
-async def _require_players(session: AsyncSession, picks: list[Pick]) -> None:
-    """The picks refer to stored players, and a new signing may not be among them yet."""
-    elements = {pick.element for pick in picks}
-    stored = set(await session.exec(select(Player.id).where(col(Player.id).in_(elements))))
-    if missing := sorted(elements - stored):
+async def _positions(session: AsyncSession, picks: EntryPicksResponse) -> dict[int, Position]:
+    """The playing position of every pick. A new signing may not be a stored player yet."""
+    elements = {pick.element for pick in picks.picks}
+    found = await session.exec(
+        select(Player.id, Player.position).where(col(Player.id).in_(elements))
+    )
+    positions = {element: Position(position) for element, position in found}
+    if missing := sorted(elements - positions.keys()):
         raise RunFailed(f"players {missing} are not stored: run refresh-reference first")
+    return positions
 
 
 async def _store_manager(session: AsyncSession, entry: EntryResponse, now: datetime) -> None:
