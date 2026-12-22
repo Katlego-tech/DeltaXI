@@ -1,12 +1,19 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { LeagueItem } from "@/lib/api";
+import type { LeagueItem, LeagueRun } from "@/lib/api";
 import { apiError } from "@/test/render";
 import { leaguesExample, missingEntry, openLeagues, upstreamDown, withLeague } from "@/test/leagues";
 
 const table = () => screen.getByRole("table", { name: /your leagues/i });
 const loaded = () => screen.findByText(/^Private leagues of up to/);
 const row = (name: string) => within(table()).getByRole("rowheader", { name }).closest("tr")!;
+
+const failedRun = (gameweek: number | null): LeagueRun => ({
+  ...leaguesExample.leagues[0]!.last_run!,
+  status: "failed",
+  gameweek,
+  error: "HTTP 503",
+});
 
 describe("the league list", () => {
   it("says which leagues are analysed and for which gameweek", async () => {
@@ -42,12 +49,28 @@ describe("the league list", () => {
 
   it.each<[string, Partial<LeagueItem>, string]>([
     ["not analysed yet", { last_run: null }, "Not analysed for GW12 yet"],
-    ["failed", { last_run: { ...leaguesExample.leagues[0]!.last_run!, status: "failed" } }, "The last analysis failed"],
+    // The newest run can be of an earlier gameweek than the list, so the row names it.
+    ["failed for an earlier gameweek", { ingested_gameweek: 10, last_run: failedRun(11) }, "The GW11 analysis failed"],
+    ["failed for no known gameweek", { last_run: failedRun(null) }, "The last analysis failed"],
   ])("has no link for an eligible league that is %s", async (_, change, words) => {
     openLeagues({ body: withLeague({ analysed: false, metrics_status: null, n_entries: null, expected_entries: null, ...change }) });
     await loaded();
     expect(row("Invented league 900")).toHaveTextContent(words);
     expect(within(table()).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("keeps the figures of an analysed league whose newest run failed, and says that it did", async () => {
+    openLeagues({ body: withLeague({ last_run: failedRun(11) }) });
+    await loaded();
+    expect(row("Invented league 900")).toHaveTextContent(/Complete\s*4 of 4 entries, GW12\s*The GW11 analysis failed$/);
+    expect(screen.getByText("The GW11 analysis failed")).toHaveClass("text-notice");
+    expect(screen.getByRole("link", { name: "Invented league 900" })).toBeVisible();
+  });
+
+  it("says nothing of a failure when the newest run succeeded", async () => {
+    openLeagues();
+    await loaded();
+    expect(screen.queryByText(/analysis failed/)).not.toBeInTheDocument();
   });
 
   it("marks a partial league and names it in the banner", async () => {

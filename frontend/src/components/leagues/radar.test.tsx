@@ -78,11 +78,13 @@ describe("the split", () => {
 describe("a player", () => {
   it("shows ownership, effective ownership and net exposure as the API gives them", async () => {
     await showLeague();
-    expect(row("P08")).toHaveTextContent("100.00%");
-    expect(row("P08")).toHaveTextContent("175.00%");
-    expect(row("P08")).toHaveTextContent("+25.00");
-    expect(row("P16")).toHaveTextContent("−75.00");
-    expect(row("P01")).toHaveTextContent(/100\.00%.*100\.00%.*×1.*0\.00$/);
+    const headers = within(radar()).getAllByRole("columnheader").map((cell) => cell.textContent);
+    expect(headers).toEqual(["Player", "ML-Own", "ML-EO", "You", "League gains Net exposure, pp You gain"]);
+    // Each cell starts with its column's name, which only a phone shows.
+    const cells = (name: string) => within(row(name)).getAllByRole("cell").map((cell) => cell.textContent);
+    expect(cells("P08")).toEqual(["ML-Own100.00%", "ML-EO175.00%", "You×2", "Net exposure, pp +25.00"]);
+    expect(cells("P16")).toEqual(["ML-Own50.00%", "ML-EO75.00%", "YouNot owned", "Net exposure, pp −75.00"]);
+    expect(cells("P01")).toEqual(["ML-Own100.00%", "ML-EO100.00%", "You×1", "Net exposure, pp 0.00"]);
     expect(within(row("P16")).getByRole("rowheader")).toHaveTextContent("INV MID");
   });
 
@@ -101,8 +103,14 @@ describe("a player", () => {
 
   it("draws the exposure from the zero line: against me left, for me right, zero nowhere", async () => {
     await showLeague();
-    expect(bar("P16")).toHaveAttribute("data-bar", "against");
-    expect(bar("P09")).toHaveAttribute("data-bar", "mine");
+    const [against, againstFigure] = bar("P16")!.children;
+    expect(against).toHaveClass("right-1/2", "bg-against");
+    expect(against).not.toHaveClass("bg-mine");
+    expect(againstFigure).toHaveClass("right-[calc(50%+var(--reach))]", "text-against");
+    const [mine, mineFigure] = bar("P09")!.children;
+    expect(mine).toHaveClass("left-[calc(50%+1px)]", "bg-mine");
+    expect(mine).not.toHaveClass("bg-against");
+    expect(mineFigure).toHaveClass("left-[calc(50%+var(--reach))]", "text-mine");
     expect(bar("P01")).toBeNull();
   });
 

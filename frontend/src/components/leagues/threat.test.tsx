@@ -33,9 +33,14 @@ describe("the threat table", () => {
     await showThreat();
     const cells = within(rows()[4]!).getAllByRole("cell").map((cell) => cell.textContent);
     expect(within(rows()[4]!).getByRole("rowheader")).toHaveTextContent("P10 INV MID");
-    ["4 of 4 entries", "100.00%", "125.00%", "×1", "−25.00"].forEach((text) =>
-      expect(cells.some((cell) => cell?.endsWith(text))).toBe(true),
-    );
+    const headers = within(table()).getAllByRole("columnheader").map((cell) => cell.textContent?.trim());
+    expect(headers).toEqual([
+      "Player", "In the squad of", "ML-Own", "ML-EO", "You", "0% 50% 100% 150% 200%", "Net exposure",
+    ]);
+    // Each cell starts with its column's name, which only a phone shows; the drawing has no text.
+    expect(cells).toEqual([
+      "In the squad of4 of 4 entries", "ML-Own100.00%", "ML-EO125.00%", "You×1", "", "Net exposure−25.00",
+    ]);
     expect(rows()[0]).toHaveTextContent("Not owned");
     expect(rows()[1]).toHaveTextContent("Bench");
   });
