@@ -57,6 +57,25 @@ describe("the head", () => {
     ).toBeVisible();
   });
 
+  it("names the league in the verdict, which stays marked", async () => {
+    await showStrategy(leagueExample);
+    const verdict = screen.getByText(/^You are 40 points behind the leader of Invented league 9001 with 26 gameweeks left/);
+    expect(verdict).toHaveAttribute("data-fact", "/strategies/minileague/verdict/summary");
+  });
+
+  it("names every league of a verdict once the names are there", async () => {
+    // INVENTED league sentences, worded as the backend words them.
+    const summary = "League 9001 (ML-Own at least 25.0): you own 4 of 4. League 9002 (ML-Own at least 25.0): you own 3 of 4.";
+    const body = { ...templateExample, verdict: { ...templateExample.verdict, summary } };
+    const { unmount } = await showStrategy(body);
+    expect(screen.getByText(summary)).toBeVisible();
+    unmount();
+    await showStrategy(body, leagueNames);
+    expect(
+      await screen.findByText(summary.replace("League 9001", "Invented league 9001").replace("League 9002", "Invented league 9002")),
+    ).toBeVisible();
+  });
+
   it("prints the verdict as the backend wrote it, with its outcome", async () => {
     await showStrategy();
     expect(screen.getByText(captaincyExample.verdict.summary)).toBeVisible();
