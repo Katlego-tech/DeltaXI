@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, PlainSerializer
 
-from app.models import LeagueEligibility, Position
+from app.models import LeagueEligibility, PlayerStatus, Position
 
 
 def _to_utc_seconds(moment: datetime) -> str:
@@ -89,6 +89,33 @@ class LeagueRef(BaseModel):
     size_cap: int
     skip_reason: str | None
     analysed: bool
+
+
+class LeaguesSummary(BaseModel):
+    size_cap: int
+    eligible_count: int
+    skipped_public_count: int
+    skipped_size_count: int
+    leagues: list[LeagueRef]  # eligible, skipped_size, skipped_public; then by league_id
+
+
+class SquadPick(BaseModel):
+    element_id: int
+    web_name: str
+    first_name: str
+    second_name: str
+    team_id: int
+    team_short_name: str
+    team_name: str
+    position: PositionName
+    squad_slot: int  # 1 to 15, the bench from 12
+    multiplier: int
+    is_captain: bool
+    is_vice_captain: bool
+    now_cost: int  # tenths of £m
+    status: PlayerStatus
+    chance_of_playing_next_round: int | None  # null is "no news", never 100
+    news: str
 
 
 class ErrorDetail(BaseModel):
