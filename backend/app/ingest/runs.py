@@ -1,0 +1,133 @@
+"""The life of an `IngestionRun`. No other module may change a run's `status`."""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+
+from sqlmodel import col, func, select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from app.fpl_client import FplClient, FplError
+from app.ingest import RunInProgress
+from app.models import IngestionRun, RunKind, RunStatus
+
+ACTIVE = (RunStatus.pending, RunStatus.running)
+TRANSITIONS = {
+    RunStatus.pending: {RunStatus.running, RunStatus.failed},
+    RunStatus.running: {RunStatus.complete, RunStatus.partial, RunStatus.failed},
+}
+CREATE_RUN_LOCK = 1  # the key of a PostgreSQL advisory lock; nothing else uses one
+
+
+class IllegalTransition(Exception):
+    """A change of status that the design does not draw."""
+
+
+class RunFailed(Exception):
+    """A required step of a run did not succeed. The message becomes the run's error."""
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+async def create_run(
+    session: AsyncSession,
+    kind: RunKind,
+    *,
+    target_id: int | None,
+    gameweek: int | None,
+    now: datetime,
+) -> IngestionRun:
+    """Commit a pending run. Raises `RunInProgress` while another one for the same work is active.
+
+    The lock makes the check and the insert one step, whichever process asks.
+    """
+    await session.exec(select(func.pg_advisory_xact_lock(CREATE_RUN_LOCK)))
+    active = await session.exec(
+        select(IngestionRun.id).where(
+            IngestionRun.kind == kind,
+            col(IngestionRun.target_id).is_not_distinct_from(target_id),
+            col(IngestionRun.gameweek).is_not_distinct_from(gameweek),
+            col(IngestionRun.status).in_(ACTIVE),
+        )
+    )
+    if active.first() is not None:
+        await session.rollback()
+        raise RunInProgress(f"{kind} run (target {target_id}, gameweek {gameweek}) in progress")
+    run = IngestionRun(
+        kind=kind,
+        target_id=target_id,
+        gameweek=gameweek,
+        status=RunStatus.pending,
+        started_at=now,
+    )
+    session.add(run)
+    await session.commit()
+    return run
+
+
+async def move_run(
+    session: AsyncSession,
+    run: IngestionRun,
+    status: RunStatus,
+    *,
+    now: datetime,
+    error: str | None = None,
+) -> None:
+    """Change the status, judged by the row as it is in the database. The caller commits."""
+    stored = select(IngestionRun.status).where(IngestionRun.id == run.id).with_for_update()
+    current = RunStatus((await session.exec(stored)).one())
+    if status not in TRANSITIONS.get(current, ()) or (
+        status == RunStatus.partial and run.kind != RunKind.league
+    ):
+        raise IllegalTransition(f"{run.kind} run {run.id}: {current} to {status}")
+    run.status = status
+    run.error = error
+    if status == RunStatus.running:
+        run.started_at = now
+    else:
+        run.finished_at = now
+
+
+async def execute_run(
+    session: AsyncSession,
+    client: FplClient,
+    run: IngestionRun,
+    work: Callable[[], Awaitable[None]],
+    *,
+    now: Callable[[], datetime],
+) -> IngestionRun:
+    """Do `work` as `run`, and end the run as complete or failed.
+
+    `work` fetches first and then writes. Its rows and the run's completion are one commit, so a
+    failure leaves none of them. An `FplError` or `RunFailed` is an outcome and is recorded;
+    anything else is recorded and raised.
+    """
+    sent_before = client.requests_sent
+    try:
+        await move_run(session, run, RunStatus.running, now=now())
+        await session.commit()
+        await work()
+        run.request_count = client.requests_sent - sent_before
+        await move_run(session, run, RunStatus.complete, now=now())
+        await session.commit()
+    except BaseException as error:
+        await session.rollback()
+        await session.refresh(run)
+        if run.status in ACTIVE:  # otherwise something else has ended it
+            run.request_count = client.requests_sent - sent_before
+            await move_run(session, run, RunStatus.failed, now=now(), error=_error_text(error))
+            await session.commit()
+        if not isinstance(error, FplError | RunFailed):
+            raise
+    return run
+
+
+def _error_text(error: BaseException) -> str:
+    if isinstance(error, FplError | RunFailed):
+        return str(error)
+    if isinstance(error, asyncio.CancelledError | KeyboardInterrupt | SystemExit):
+        return "interrupted"
+    # The text of an unexpected error can quote stored rows, so only its kind is kept.
+    return f"unexpected {type(error).__name__}"
