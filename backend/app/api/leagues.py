@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query, Request
 from pydantic import BaseModel
@@ -19,10 +19,26 @@ from app.freshness import (
     status_of,
 )
 from app.gameweeks import current_gameweek
-from app.metrics import LeagueAssetMetric, MissingPicksError, NoPicksError
-from app.models import GameweekPick, LeagueEligibility, MiniLeague, Player, Team
+from app.metrics import (
+    DifferentialRow,
+    LeagueAssetMetric,
+    LeagueEntryRow,
+    MissingPicksError,
+    NoPicksError,
+    leader_comparison,
+    pick_comparison_target,
+)
+from app.models import (
+    GameweekPick,
+    LeagueEligibility,
+    LeagueEntry,
+    Manager,
+    MiniLeague,
+    Player,
+    Team,
+)
 from app.schemas import Envelope, LeagueRef, PositionName, UtcDateTime
-from app.snapshots import compute_metrics, read_my_id, read_snapshot
+from app.snapshots import compute_metrics, read_league_picks, read_my_id, read_snapshot
 
 router = APIRouter()
 
@@ -51,6 +67,29 @@ class LeagueOverviewResponse(Envelope):
     missing_entry_ids: list[int]
     assets: list[LeagueAssetOut]
     rank_threat: list[LeagueAssetOut]
+
+
+class DifferentialRowOut(DifferentialRow, PlayerLabel):
+    pass
+
+
+class EntryRef(BaseModel):
+    manager_id: int
+    entry_name: str
+    player_name: str
+    rank: int
+    total: int
+
+
+class DifferentialsResponse(Envelope):
+    computed_at: UtcDateTime
+    standings_as_of: UtcDateTime
+    league: LeagueRef
+    rival_manager_id: int
+    compared_against: Literal["leader", "second"]
+    rival: EntryRef
+    me: EntryRef
+    rows: list[DifferentialRowOut]
 
 
 def _skip_reason(league: MiniLeague, size_cap: int) -> str | None:
@@ -184,4 +223,99 @@ async def get_overview(
         missing_entry_ids=metrics.missing_entry_ids,
         assets=with_labels(metrics.assets),
         rank_threat=with_labels(metrics.rank_threat),
+    )
+
+
+async def _read_entries(
+    session: AsyncSession, league_id: int, gameweek: int
+) -> dict[int, EntryRef]:
+    rows = await session.exec(
+        select(Manager, LeagueEntry)
+        .join(LeagueEntry, col(LeagueEntry.manager_id) == Manager.id)
+        .where(LeagueEntry.league_id == league_id, LeagueEntry.gameweek == gameweek)
+    )
+    return {
+        manager.id: EntryRef(
+            manager_id=manager.id,
+            entry_name=manager.entry_name,
+            player_name=manager.player_name,
+            rank=entry.rank,
+            total=entry.total,
+        )
+        for manager, entry in rows
+    }
+
+
+@router.get("/leagues/{id}/differentials")
+async def get_differentials(
+    request: Request,
+    upstream_down: UpstreamDownDep,
+    league_id: LeagueId,
+    gw: RequestedGameweek = None,
+) -> DifferentialsResponse:
+    now = datetime.now(UTC).replace(microsecond=0)
+    state = request.app.state
+    async with open_session(state.engine) as session:
+        league = await _read_analysed_league(session, league_id, state.settings.league_size_cap)
+        gameweek = gw or await current_gameweek(session, now)
+        picks = await read_league_picks(session, league_id, gameweek)
+        history = await read_league_history(session, league_id, gameweek)
+        run = history.last_complete or history.newest
+        if not picks or run is None:
+            raise _no_league_data(league_id, gameweek)
+
+        me = await read_my_id(session)
+        entries = await _read_entries(session, league_id, gameweek)
+        if me not in entries:
+            raise _my_picks_missing(league_id, gameweek, me)
+        if len(entries) == 1:
+            raise ApiError(
+                "no_comparison_target",
+                409,
+                f"you are the only entry in league {league_id}",
+                {"league_id": league_id, "gameweek": gameweek},
+            )
+        standings = [
+            LeagueEntryRow(manager_id=entry.manager_id, rank=entry.rank, total=entry.total)
+            for entry in entries.values()
+        ]
+        try:
+            comparison = leader_comparison(picks, standings, me)
+        except MissingPicksError as error:
+            if error.manager_id == me:
+                raise _my_picks_missing(league_id, gameweek, me) from error
+            rival, compared_against = pick_comparison_target(standings, me)
+            place = "the league leader" if compared_against == "leader" else "second place"
+            raise ApiError(
+                "comparison_target_missing_picks",
+                409,
+                f"picks for entry {rival} ({place}) are not stored for gameweek {gameweek}, "
+                "so no comparison can be made",
+                {
+                    "league_id": league_id,
+                    "gameweek": gameweek,
+                    "entry_id": rival,
+                    "compared_against": compared_against,
+                },
+            ) from error
+        labels = await _read_labels(session, [row.element_id for row in comparison.rows])
+
+    stale = compute_stale([history], upstream_down=upstream_down, now=now, check_refresh=True)
+    return DifferentialsResponse(
+        gameweek=gameweek,
+        computed_at=now,
+        # While the first run is still going there is no finish time, so its start is used.
+        standings_as_of=run.finished_at or run.started_at,
+        status=status_of(stale, None),
+        partial=None,  # only two squads are read, and a missing one is an error above
+        stale=stale,
+        league=league,
+        rival_manager_id=comparison.rival_manager_id,
+        compared_against=comparison.compared_against,
+        rival=entries[comparison.rival_manager_id],
+        me=entries[me],
+        rows=[
+            DifferentialRowOut(**dict(row), **dict(labels[row.element_id]))
+            for row in comparison.rows
+        ],
     )
