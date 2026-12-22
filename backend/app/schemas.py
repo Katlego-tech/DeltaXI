@@ -56,6 +56,31 @@ class Envelope(BaseModel):
     stale: StaleInfo | None
 
 
+NarrativeState = Literal["ok", "carried", "generating", "absent"]
+NarrativeReason = Literal[
+    "no_key", "api_error", "refused", "rejected_grounding", "ceiling_reached", "not_requested"
+]
+
+
+class NarrativeSentence(BaseModel):
+    text: str
+    kind: Literal["specific", "general"]
+    fact_refs: list[str]  # absolute JSON Pointers
+
+
+class NarrativeCommon(BaseModel):
+    state: NarrativeState
+    reason: NarrativeReason | None  # only when absent
+    generated_at: UtcDateTime | None
+    model: str | None
+    carried_from_generated_at: UtcDateTime | None  # only when carried
+    poll_after_seconds: int | None  # only when generating
+
+
+class ReportNarrative(NarrativeCommon):
+    sentences: list[NarrativeSentence] | None
+
+
 class LeagueRef(BaseModel):
     league_id: int
     name: str

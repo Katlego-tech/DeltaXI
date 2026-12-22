@@ -1,0 +1,141 @@
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { ApiError, type ErrorCode } from "@/lib/api";
+import { dayTime } from "@/lib/format";
+
+interface Explanation {
+  title: string;
+  body?: string;
+  link?: { href: string; label: string };
+  retry?: boolean;
+}
+
+const TO_REPORT = { href: "/", label: "Go to the report" };
+const TO_STRATEGIES = { href: "/strategies", label: "See the strategies" };
+const TO_LEAGUES = { href: "/leagues", label: "See your leagues" };
+
+export const INVALID_ADDRESS = { title: "This address is not valid", link: TO_REPORT } satisfies Explanation;
+
+const LOAD_FAILED: Explanation = { title: "DeltaXI could not load this page", retry: true };
+
+function explain(error: Error, subject: "report" | "strategies"): Explanation {
+  if (!(error instanceof ApiError)) return LOAD_FAILED;
+  const { code, details } = error;
+  switch (code as ErrorCode) {
+    case "no_squad_yet":
+      return { title: "No squad to show yet", body: noSquadReason(details) };
+    case "season_complete":
+      return { title: "The season is over", body: "There is no next gameweek to report on.", link: TO_LEAGUES };
+    case "no_report":
+      return {
+        title: `No report was stored for gameweek ${details.gameweek}`,
+        link: { href: "/", label: "See the current report" },
+      };
+    case "strategy_not_found":
+      return { title: "There is no such strategy", link: TO_STRATEGIES };
+    case "league_not_found":
+      return { title: "You are not in a league with this ID", link: TO_LEAGUES };
+    case "league_skipped":
+      return { title: String(details.skip_reason), link: TO_LEAGUES };
+    case "no_league_data":
+      return {
+        title: `No data for this league in gameweek ${details.gameweek}`,
+        body: "It appears after the deadline refresh.",
+        link: TO_LEAGUES,
+      };
+    case "my_picks_missing":
+      return {
+        title: `Your own picks for gameweek ${details.gameweek} are missing`,
+        body: "Without them your exposure cannot be worked out.",
+      };
+    case "entry_not_in_league":
+      return {
+        title: "That entry is not in this league",
+        link: { href: `/leagues/${details.league_id}`, label: "Go to the league" },
+      };
+    case "player_not_found":
+      return { title: "FPL has no player with this ID", link: TO_REPORT };
+    case "comparison_target_missing_picks":
+      return {
+        title: `Entry ${details.entry_id}’s picks were not stored for gameweek ${details.gameweek}`,
+        body: "There is nothing to compare.",
+      };
+    case "no_comparison_target":
+      return { title: "You are the only entry in this league" };
+    case "data_not_ready":
+      return {
+        title: subject === "report" ? "Your report is being built" : "Your strategies are being built",
+        body: error.retryAfter ? `This page tries again in ${error.retryAfter} seconds.` : undefined,
+      };
+    case "data_incomplete":
+      return {
+        title: "FPL data is missing a piece",
+        body: `Missing: ${details.missing}. It is rebuilt at the next refresh.`,
+        retry: true,
+      };
+    case "validation_error":
+      return INVALID_ADDRESS;
+    // The API not knowing a route is a fault between the two programs, not in the reader's address.
+    case "not_found":
+    case "method_not_allowed":
+    case "db_unavailable":
+    case "internal_error":
+    default:
+      return LOAD_FAILED;
+  }
+}
+
+function noSquadReason({ reason, next_deadline_time: deadline }: Record<string, unknown>) {
+  switch (reason) {
+    case "season_not_started":
+      return typeof deadline === "string"
+        ? `The season’s first deadline has not passed. It is ${dayTime(deadline)}.`
+        : "The season’s first deadline has not passed.";
+    case "entry_not_found":
+      return "FPL has no entry with this ID. Check DELTAXI_ENTRY_ID.";
+    default:
+      return "Your entry has not been loaded from FPL. The report appears here after the next refresh.";
+  }
+}
+
+interface ErrorStateProps {
+  error: Error;
+  subject?: "report" | "strategies";
+  onRetry?: () => void;
+  /** True while the page is being asked for again. */
+  busy?: boolean;
+}
+
+/** Replaces the page body and keeps the shell. Switches on the error's code, never on its message. */
+export function ErrorState({ error, subject = "report", onRetry, busy = false }: ErrorStateProps) {
+  const { retry, ...panel } = explain(error, subject);
+  return <ErrorPanel {...panel} onRetry={retry ? onRetry : undefined} busy={busy} />;
+}
+
+export function ErrorPanel({
+  title,
+  body,
+  link,
+  onRetry,
+  busy,
+}: Omit<Explanation, "retry"> & Pick<ErrorStateProps, "onRetry" | "busy">) {
+  return (
+    <div className="max-w-[656px] rounded-control border border-dashed border-input px-4 py-3.5">
+      <h1 className="role-section">{title}</h1>
+      {body && <p className="mt-1 text-muted-foreground">{body}</p>}
+      {link && (
+        <Link
+          href={link.href}
+          className="mt-3 inline-block underline decoration-input underline-offset-[3px] hover:decoration-current"
+        >
+          {link.label}
+        </Link>
+      )}
+      {onRetry && (
+        <Button variant="secondary" className="mt-3" onClick={onRetry} disabled={busy}>
+          {busy ? "Trying again" : "Try again"}
+        </Button>
+      )}
+    </div>
+  );
+}
