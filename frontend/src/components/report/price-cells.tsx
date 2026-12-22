@@ -1,7 +1,7 @@
 import { PriceChange } from "@/components/shared/price-change";
 import type { HoldingFacts, PlayerFacts } from "@/lib/api";
 import { money } from "@/lib/format";
-import { Cell } from "./cell";
+import { Cell } from "@/components/shared/cell";
 
 const PLACE = "order-5 col-span-3";
 

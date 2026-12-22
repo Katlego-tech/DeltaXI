@@ -164,6 +164,28 @@ async def test_chips(squad: Session, now: datetime) -> None:
     ]
 
 
+async def test_the_rows_of_another_manager_are_left_out(squad: Session, now: datetime) -> None:
+    before = await me()
+    squad.add(Manager(id=2, entry_name="Rival", player_name="R", is_me=False, updated_at=now))
+    squad.commit()
+    squad.add(
+        GameweekPick(
+            manager_id=2,
+            gameweek=G,
+            element_id=411,
+            position=1,
+            multiplier=3,
+            is_captain=True,
+            is_vice_captain=False,
+        )
+    )
+    squad.add(ChipPlay(manager_id=2, name=ChipName.wildcard, gameweek=4, played_at=now))
+    squad.commit()
+    after = await me()
+    for name in ("picks", "chips_played", "chips_available"):
+        assert after[name] == before[name]
+
+
 async def test_leagues_are_ordered_and_counted(squad: Session) -> None:
     add_mini_league(squad, 800, size=100)  # eligible, no data yet
     add_mini_league(squad, 9150, size=101, eligibility=LeagueEligibility.skipped_size)
@@ -172,6 +194,7 @@ async def test_leagues_are_ordered_and_counted(squad: Session) -> None:
     add_league_run(squad, RunStatus.failed, league_id=800)
     add_mini_league(squad, 850, size=10)
     add_league_run(squad, RunStatus.partial, league_id=850)
+    add_league_run(squad, RunStatus.complete, league_id=9200)  # it grew past the cap since
     leagues = (await me())["leagues"]
     assert [(league["league_id"], league["analysed"]) for league in leagues["leagues"]] == [
         (800, False),

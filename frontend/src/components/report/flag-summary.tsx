@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/shared/skeleton";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { Flag, FlagKind, ReportCounts, SquadFacts } from "@/lib/api";
 import { rowId } from "./squad-row";
-import { Section } from "./section";
+import { Section } from "@/components/shared/section";
 
 const KINDS: [FlagKind, string][] = [
   ["injured", "Injured"],
