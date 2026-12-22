@@ -632,8 +632,7 @@ async def test_after_the_last_deadline_the_last_gameweek_is_served(
 ) -> None:
     add_gameweek(session, 38, now - HOUR)
     add_run(session, now, target_id=ME, gameweek=38)
-    last = session.get_one(PlayerGameweekSnapshot, (P08, 13)).model_dump() | {"gameweek": 38}
-    session.add(PlayerGameweekSnapshot(**last))
+    session.get_one(PlayerGameweekSnapshot, (P08, 13)).gameweek = 38
     session.commit()
     body = (await get(f"/players/{P08}")).json()
     assert (body["gameweek"], body["squad_as_of_gameweek"]) == (38, 38)
@@ -701,7 +700,7 @@ async def test_player_p95_is_under_200_ms(
 
 # --- On the recorded league ---
 
-BENCH_BOOSTER = 648  # a recorded rival who played Bench Boost, so his bench counts too
+BENCH_BOOSTER = 648  # a recorded rival whose Bench Boost makes the bench count too
 
 
 def raw_picks(manager: int) -> dict[str, Any]:
@@ -760,8 +759,9 @@ async def test_recorded_owners_match_the_raw_picks(
     row = next(row for row in recorded("bootstrap-static")["elements"] if row["id"] == HAALAND)
     add_gameweek(session, RECORDED_GAMEWEEK + 1, now + timedelta(days=6))
     # Recorded a gameweek later than the picks. This test checks the league numbers only.
-    figures = recorded_snapshot(row).model_dump() | {"gameweek": RECORDED_GAMEWEEK + 1}
-    session.add(PlayerGameweekSnapshot(**figures))
+    figures = recorded_snapshot(row)
+    figures.gameweek = RECORDED_GAMEWEEK + 1
+    session.add(figures)
     add_run(session, now, target_id=RECORDED_ME, gameweek=RECORDED_GAMEWEEK)
 
     body = (await get(f"/players/{HAALAND}")).json()
