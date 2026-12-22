@@ -712,7 +712,7 @@ _CLAIMS: tuple[tuple[re.Pattern[str], Callable[[_Pool, re.Pattern[str]], bool]],
 )
 
 # A chip's name holds words the table above would misread, so it is matched first and masked. It is
-# backed by the chip's FPL code alone or, for Free Hit, by the squad it gave back.
+# backed by the chip's FPL code alone or, for Free Hit, by the gameweeks of the squad it gave back.
 _CHIPS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(rf"\b{name}\b", re.IGNORECASE), code)
     for name, code in (
@@ -724,11 +724,26 @@ _CHIPS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
 )
 
 
-def _gives_back(pool: _Pool) -> bool:
-    """The squad is from an earlier gameweek than the last one, which only a Free Hit causes."""
-    values = {leaf.key: leaf.value for leaf in pool.leaves}
-    as_of, squad_from = (values.get(f"squad_{name}_gameweek") for name in ("as_of", "from"))
-    return as_of is not None and squad_from is not None and as_of != squad_from
+_SQUAD_GAMEWEEKS = ("/squad_as_of_gameweek", "/squad_from_gameweek")
+
+
+def _tells_of_the_free_hit(
+    sentence: Sentence, text: str, chip: re.Match[str], payload: Mapping[str, Any]
+) -> bool:
+    """Whether `chip` is the Free Hit after which FPL gave the squad back.
+
+    Only a Free Hit makes the two gameweeks of the squad differ. A sentence that cites both may name
+    them and no other, and of the two the chip goes with the nearer: the one it was played in.
+    """
+    played_in, squad_from = (payload.get(pointer[1:]) for pointer in _SQUAD_GAMEWEEKS)
+    if played_in == squad_from or not {*_SQUAD_GAMEWEEKS} <= {*sentence.fact_refs}:
+        return False
+    named = [
+        (max(chip.start() - (offset + len(token)), offset - chip.end()), gameweek)
+        for offset, token, gameweek in _gameweeks(text)
+    ]
+    others = {gameweek for _, gameweek in named} - {played_in, squad_from}
+    return bool(named) and not others and min(named)[1] == played_in
 
 
 def _without_chips(text: str) -> str:
@@ -907,12 +922,17 @@ def _banned(
         yield "R8", 0, 'ep_next is cited without the words "FPL\'s expected points"'
 
 
-def _claims(text: str, pool: _Pool) -> Iterator[_Finding]:
+def _claims(
+    sentence: Sentence, text: str, pool: _Pool, payload: Mapping[str, Any]
+) -> Iterator[_Finding]:
     """R9."""
+    whole = text
     for chip, code in _CHIPS:
         for match in chip.finditer(text):
             cited = any(leaf.value == code for leaf in pool.leaves)
-            if not cited and not (code == "freehit" and _gives_back(pool)):
+            if not cited and not (
+                code == "freehit" and _tells_of_the_free_hit(sentence, whole, match, payload)
+            ):
                 quoted = _quote("claim word", match[0].casefold())
                 yield "R9", match.start(), f"{quoted} is not supported by any cited fact"
             text = _mask(text, *match.span())
@@ -957,7 +977,7 @@ def _sentence(
         yield "R3", 0, "a specific sentence names no player, team, number or gameweek"
     yield from _names(players, teams, leaves, pool, catalogue)
     yield from _figures(text, pool, payload["gameweek"])
-    yield from _claims(text, pool)
+    yield from _claims(sentence, text, pool, payload)
 
 
 def _schema_violations(error: ValidationError, output: object) -> list[GroundingViolation]:

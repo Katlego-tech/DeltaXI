@@ -553,7 +553,9 @@ async def test_requests_for_two_rows_of_a_gameweek_start_one_generation(
     async def ask(row: Report) -> str:
         async with open_session(engine) as session:
             report = await session.get_one(Report, row.id)
-            block = await narrative_block(session, report, app.narrator, request=True)
+            block = await narrative_block(
+                session, report, SquadFacts.model_validate(report.facts), app.narrator, request=True
+            )
             return block.state
 
     rows = stored_reports(app.session)

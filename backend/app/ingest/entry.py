@@ -50,7 +50,8 @@ async def refresh_entry(
 ) -> IngestionRun:
     """Store the squad `entry_id` had at the last deadline, or nothing at all.
 
-    After a Free Hit the squad that FPL has given back is stored as well.
+    After a Free Hit the squad that FPL has given back is stored as well. When that is all that
+    is missing, it is all that is asked for and written: see `restore_squad_before`.
 
     The leagues the entry is in now are added to `discovered`; they are stored if the run completes.
     The id of the run is added to `created`.
@@ -62,6 +63,11 @@ async def refresh_entry(
     gameweek = current_event(bootstrap.events, now())
     if gameweek is None:
         raise GameweekNotLive(None)
+    missing = await read_missing_squad(session, entry_id, gameweek)
+    if missing is not None:
+        return await restore_squad_before(
+            session, client, entry_id, gameweek, missing, now=now, created=created
+        )
     has_squad = await _has_squad(session, entry_id, gameweek)
     run = await create_run(
         session,
@@ -115,11 +121,54 @@ async def refresh_entry(
     return await execute_run(session, client, run, work, now=now)
 
 
+async def read_missing_squad(session: AsyncSession, entry_id: int, gameweek: int) -> int | None:
+    """The gameweek whose squad FPL gave back after a Free Hit in `gameweek`, if only that lacks.
+
+    None when that squad is stored or there is none, and before a complete run for `gameweek`,
+    which fetches it itself.
+    """
+    if not await _has_squad(session, entry_id, gameweek):
+        return None
+    earlier = await read_squad_from_gameweek(session, entry_id, gameweek)
+    if earlier in (None, gameweek) or await _has_picks(session, entry_id, earlier):
+        return None
+    return earlier
+
+
+async def restore_squad_before(
+    session: AsyncSession,
+    client: FplClient,
+    entry_id: int,
+    gameweek: int,
+    missing: int,
+    *,
+    now: Callable[[], datetime] = utc_now,
+    created: set[UUID] | None = None,
+) -> IngestionRun:
+    """One more entry run for `gameweek` that adds the squad of `missing` and changes no other row.
+
+    Raises `RunInProgress`.
+    """
+    run = await create_run(
+        session,
+        RunKind.entry,
+        target_id=entry_id,
+        gameweek=gameweek,
+        now=now(),
+        created=created,
+    )
+
+    async def work() -> None:
+        lineup = await _squad_before(session, client, entry_id, missing, gameweek)
+        await store_picks(session, entry_id, missing, lineup)
+
+    return await execute_run(session, client, run, work, now=now)
+
+
 async def _has_squad(session: AsyncSession, entry_id: int, gameweek: int) -> bool:
     """Whether a complete entry run stored the picks and transfers of this gameweek.
 
-    Picks alone do not prove it: a league run stores a rival's picks without his transfers. After
-    a Free Hit the squad before it has to be there as well.
+    Picks alone do not prove it: a league run stores a rival's picks without his transfers.
     """
     complete_run = select(IngestionRun.id).where(
         IngestionRun.kind == RunKind.entry,
@@ -132,10 +181,7 @@ async def _has_squad(session: AsyncSession, entry_id: int, gameweek: int) -> boo
         GameweekPick.gameweek == gameweek,
         complete_run.exists(),
     )
-    if (await session.exec(pick.limit(1))).first() is None:
-        return False
-    earlier = await read_squad_from_gameweek(session, entry_id, gameweek)
-    return earlier in (None, gameweek) or await _has_picks(session, entry_id, earlier)
+    return (await session.exec(pick.limit(1))).first() is not None
 
 
 async def _has_picks(session: AsyncSession, entry_id: int, gameweek: int) -> bool:

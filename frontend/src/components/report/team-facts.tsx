@@ -2,13 +2,14 @@ import type { ReactNode } from "react";
 import { Skeleton } from "@/components/shared/skeleton";
 import type { ChipName, SquadFacts } from "@/lib/api";
 import { integer, money } from "@/lib/format";
+import { squadFrom } from "@/lib/squad";
 import { CHIPS } from "@/lib/words";
 import { Section } from "@/components/shared/section";
 
 /** Bank, value, rank and chips; bars in their places until the facts are there. */
 export function TeamFacts({ facts }: { facts?: SquadFacts }) {
-  const from = facts && facts.squad_from_gameweek !== facts.squad_as_of_gameweek && facts.squad_from_gameweek;
-  const dated = from ? `at the GW${from} deadline` : undefined;
+  const dated =
+    facts && squadFrom(facts) !== facts.squad_as_of_gameweek ? `at the GW${squadFrom(facts)} deadline` : undefined;
   return (
     <Section title="Your team">
       <dl>

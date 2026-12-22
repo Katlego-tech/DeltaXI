@@ -7,6 +7,7 @@ import { ValueBar } from "@/components/shared/value-bar";
 import type { CaptaincyFacts as Facts, CaptainOption, CurrentCaptain, OwnershipTier } from "@/lib/api";
 import { tenths } from "@/lib/decimal";
 import { percent } from "@/lib/format";
+import { squadFrom } from "@/lib/squad";
 import { cn } from "@/lib/utils";
 import { type Column, Empty, Fact, FactsTable, PlayerCell, ROW } from "./facts-table";
 import type { FactsProps } from "./strategy-facts";
@@ -22,7 +23,7 @@ const FIGURE = "col-span-3";
 
 export function CaptaincyFacts(props: FactsProps<Facts>) {
   const { facts, at } = props;
-  const { options, options_count, captain, gameweek, squad_from_gameweek } = facts;
+  const { options, options_count, captain, gameweek } = facts;
   if (options.length === 0) {
     return (
       <Section title="Your captain options">
@@ -69,7 +70,7 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
       {!captain.eligible && (
         <p className="mb-3">
           <Fact at={`${at}/captain/web_name`}>{captain.web_name}</Fact>, your{" "}
-          <Fact at={`${at}/squad_from_gameweek`}>GW{squad_from_gameweek}</Fact> captain, is{" "}
+          <Fact at={`${at}/squad_from_gameweek`}>GW{squadFrom(facts)}</Fact> captain, is{" "}
           <Fact at={`${at}/captain/eligible`}>not an option</Fact>:{" "}
           <Fact at={`${at}/captain/ineligible_reason`}>{reasonOf(captain.ineligible_reason, gameweek)}</Fact>.
         </p>

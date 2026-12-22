@@ -72,7 +72,7 @@ async def get_report(
         squad = await read_last_squad(session, now, past_the_season=gw is not None)
         gameweek = gw or squad.next_gameweek
         row = await read_report(session, squad.manager_id, gameweek)
-        facts = stored_facts(row) if row else None
+        facts = stored_facts(row, past=gameweek < squad.next_gameweek) if row else None
         if row is None or facts is None:
             if gameweek != squad.next_gameweek:
                 message = f"no report is stored for gameweek {gameweek}"
@@ -91,7 +91,7 @@ async def get_report(
             bootstrap_fetched_at=facts.source.bootstrap_fetched_at,
         )
         block = await narrative_block(
-            session, row, request.app.state.narrator, request=narrative == "true"
+            session, row, facts, request.app.state.narrator, request=narrative == "true"
         )
         if block.poll_after_seconds is not None:
             response.headers["Retry-After"] = str(block.poll_after_seconds)

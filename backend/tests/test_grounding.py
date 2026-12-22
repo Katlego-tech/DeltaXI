@@ -884,6 +884,7 @@ def test_r9_a_free_hit_is_backed_by_the_two_gameweeks_that_differ() -> None:
         ("You played Free Hit in GW12, so this is your GW11 squad.", []),
         ("In GW12 you played Free Hit, so this is your GW11 squad.", []),
         ("Your GW11 squad is back after your Free Hit in GW12.", []),
+        ("GW11 is the squad you have: you played Free Hit in GW12, not in GW11.", []),
         ("Use your Free Hit in GW13.", [("R9", "free hit")]),
         ("You played Free Hit in GW12, so for GW13 this is your GW11 squad.", [("R9", "free hit")]),
         ("You played Free Hit in GW11, so this is your GW12 squad.", [("R9", "free hit")]),
