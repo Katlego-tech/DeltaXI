@@ -20,8 +20,8 @@ const TIERS: Record<OwnershipTier, string> = {
 
 const LEAGUE_WIDTH = 96;
 const RANK_WIDTH = 40;
-/** Pinned beside the rank, so `RANK_WIDTH` from the edge of the text. */
-const PINNED_PLAYER = cn(PINNED, "desk:left-[calc(var(--sheet-pad)+40px)]");
+/** Pinned beside the rank, so `RANK_WIDTH` from the edge. */
+const PINNED_PLAYER = cn(PINNED, "desk:left-[40px]");
 const FIGURE = "col-span-3";
 
 export function CaptaincyFacts(props: FactsProps<Facts>) {
@@ -38,7 +38,7 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
   // Every option has the same leagues, in the same order.
   const leagues = options[0]!.leagues;
   // The bars and names give way to the league columns: three of them fit beside the text at 1440 px.
-  const [name, bar, fixture, owned, tier] = leagues.length === 0 ? [268, 262, 150, 76, 130] : [206, 118, 134, 66, 104];
+  const [name, bar, fixture, owned, tier] = leagues.length === 0 ? [268, 262, 150, 76, 130] : [196, 110, 130, 64, 100];
   const columns = [
     { name: "Rank", width: RANK_WIDTH, right: true, className: cn(PINNED, "pr-3.5") },
     { name: "Player", width: name, className: PINNED_PLAYER },
