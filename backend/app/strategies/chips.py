@@ -59,6 +59,7 @@ class Chips:
             strategy_id=self.id,
             gameweek=ctx.gameweek,
             squad_as_of_gameweek=ctx.squad_as_of_gameweek,
+            squad_from_gameweek=ctx.squad_from_gameweek,
             chips_count=len(windows),
             chips_available=[
                 ChipAvailable(

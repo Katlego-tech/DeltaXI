@@ -2,16 +2,24 @@ import type { ReactNode } from "react";
 import { Skeleton } from "@/components/shared/skeleton";
 import type { ChipName, SquadFacts } from "@/lib/api";
 import { integer, money } from "@/lib/format";
+import { squadFrom } from "@/lib/squad";
 import { CHIPS } from "@/lib/words";
 import { Section } from "@/components/shared/section";
 
 /** Bank, value, rank and chips; bars in their places until the facts are there. */
 export function TeamFacts({ facts }: { facts?: SquadFacts }) {
+  const dated =
+    facts && squadFrom(facts) !== facts.squad_as_of_gameweek ? `at the GW${squadFrom(facts)} deadline` : undefined;
   return (
     <Section title="Your team">
       <dl>
-        <Row label="In the bank" at="bank" value={facts && money(facts.bank)} />
-        <Row label="Team value" note="bank included" at="squad_value" value={facts && money(facts.squad_value)} />
+        <Row label="In the bank" note={dated} at="bank" value={facts && money(facts.bank)} />
+        <Row
+          label="Team value"
+          note={["bank included", dated].filter(Boolean).join(", ")}
+          at="squad_value"
+          value={facts && money(facts.squad_value)}
+        />
         <Row label="Overall rank" at="overall_rank" value={facts && integer(facts.overall_rank)} />
         <Row label="Chips left" at="chips_available" value={facts && chips(facts.chips_available)} />
       </dl>

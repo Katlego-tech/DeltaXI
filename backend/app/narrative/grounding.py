@@ -712,7 +712,7 @@ _CLAIMS: tuple[tuple[re.Pattern[str], Callable[[_Pool, re.Pattern[str]], bool]],
 )
 
 # A chip's name holds words the table above would misread, so it is matched first and masked. It is
-# backed by the chip's FPL code alone.
+# backed by the chip's FPL code alone or, for Free Hit, by the gameweeks of the squad it gave back.
 _CHIPS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(rf"\b{name}\b", re.IGNORECASE), code)
     for name, code in (
@@ -722,6 +722,26 @@ _CHIPS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"wildcard", "wildcard"),
     )
 )
+
+
+_FREE_HIT = next(chip for chip, code in _CHIPS if code == "freehit")
+_SQUAD_GAMEWEEKS = ("/squad_as_of_gameweek", "/squad_from_gameweek")
+
+
+def _tells_of_the_free_hit(sentence: Sentence, text: str, payload: Mapping[str, Any]) -> bool:
+    """Whether all that `text` says of a Free Hit is that it was played in the last gameweek.
+
+    Only a Free Hit makes the two gameweeks of the squad differ, so a sentence that cites both may
+    say so, in these words, once, and without naming another gameweek.
+    """
+    played_in, squad_from = (payload.get(pointer[1:]) for pointer in _SQUAD_GAMEWEEKS)
+    if played_in == squad_from or not {*_SQUAD_GAMEWEEKS} <= {*sentence.fact_refs}:
+        return False
+    named = {gameweek for _, _, gameweek in _gameweeks(text)}
+    said = re.search(rf"\bplayed (?:(?:your|the|a) )?(?i:free hit) in GW{played_in}\b", text)
+    return (
+        said is not None and named <= {played_in, squad_from} and len(_FREE_HIT.findall(text)) == 1
+    )
 
 
 def _without_chips(text: str) -> str:
@@ -900,11 +920,17 @@ def _banned(
         yield "R8", 0, 'ep_next is cited without the words "FPL\'s expected points"'
 
 
-def _claims(text: str, pool: _Pool) -> Iterator[_Finding]:
+def _claims(
+    sentence: Sentence, text: str, pool: _Pool, payload: Mapping[str, Any]
+) -> Iterator[_Finding]:
     """R9."""
+    whole = text
     for chip, code in _CHIPS:
         for match in chip.finditer(text):
-            if all(leaf.value != code for leaf in pool.leaves):
+            cited = any(leaf.value == code for leaf in pool.leaves)
+            if not cited and not (
+                code == "freehit" and _tells_of_the_free_hit(sentence, whole, payload)
+            ):
                 quoted = _quote("claim word", match[0].casefold())
                 yield "R9", match.start(), f"{quoted} is not supported by any cited fact"
             text = _mask(text, *match.span())
@@ -949,7 +975,7 @@ def _sentence(
         yield "R3", 0, "a specific sentence names no player, team, number or gameweek"
     yield from _names(players, teams, leaves, pool, catalogue)
     yield from _figures(text, pool, payload["gameweek"])
-    yield from _claims(text, pool)
+    yield from _claims(sentence, text, pool, payload)
 
 
 def _schema_violations(error: ValidationError, output: object) -> list[GroundingViolation]:

@@ -112,6 +112,7 @@ class Captaincy:
             strategy_id=self.id,
             gameweek=gameweek,
             squad_as_of_gameweek=ctx.squad_as_of_gameweek,
+            squad_from_gameweek=ctx.squad_from_gameweek,
             ownership_basis="selected_by_percent",
             options_count=len(options),
             options=options,
@@ -143,7 +144,7 @@ class Captaincy:
             outcome=VerdictOutcome.on_track if is_top else VerdictOutcome.consider_action,
             summary=_summary(captaincy),
             fact_refs=[
-                "/squad_as_of_gameweek",
+                "/squad_from_gameweek",
                 "/options_count",
                 "/captain/web_name",
                 "/captain/rank",
@@ -246,7 +247,7 @@ def _tier(ownership: Decimal, thresholds: Thresholds) -> OwnershipTier:
 
 def _summary(facts: CaptaincyFacts) -> str:
     captain, top = facts.captain, facts.options[0]
-    subject = f"Your GW{facts.squad_as_of_gameweek} captain {captain.web_name}"
+    subject = f"Your GW{facts.squad_from_gameweek} captain {captain.web_name}"
     numbers = _numbers(captain)
     if captain.rank == 1:
         return f"{subject} is the top-ranked option ({numbers})."

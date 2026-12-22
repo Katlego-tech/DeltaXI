@@ -22,6 +22,7 @@ def report_payload(facts: SquadFacts) -> dict[str, Any]:
             "manager_id": True,
             "gameweek": True,
             "squad_as_of_gameweek": True,
+            "squad_from_gameweek": True,
             "source": True,
             "holdings": True,
             "players": {
@@ -39,15 +40,23 @@ def report_payload(facts: SquadFacts) -> dict[str, Any]:
     return {
         "gameweek": facts.gameweek,
         "squad_as_of_gameweek": facts.squad_as_of_gameweek,
+        "squad_from_gameweek": facts.squad_from_gameweek,
         "squad": squad,
         "counts": report_counts(facts).model_dump(mode="json"),
     }
 
 
-def stored_facts(report: Report) -> SquadFacts | None:
-    """The facts of a row, or None when they were stored before facts took their present shape."""
+def stored_facts(report: Report, *, past: bool = False) -> SquadFacts | None:
+    """The facts of a row, or None when they were stored before facts took their present shape.
+
+    Nothing rebuilds the report on a `past` gameweek. One without `squad_from_gameweek` was built
+    from the squad of the gameweek before it, whatever chip was played, so that is what it says.
+    """
+    facts = report.facts
+    if past:
+        facts = {"squad_from_gameweek": report.squad_as_of_gameweek, **facts}
     try:
-        return SquadFacts.model_validate(report.facts)
+        return SquadFacts.model_validate(facts)
     except ValidationError:
         return None
 
@@ -77,9 +86,8 @@ class ReportSummaryArtifact(Artifact[ReportNarrative]):
 
 
 async def narrative_block(
-    session: AsyncSession, report: Report, narrator: Narrator, *, request: bool
+    session: AsyncSession, report: Report, facts: SquadFacts, narrator: Narrator, *, request: bool
 ) -> ReportNarrative:
-    """The summary of `report`, which must be the row whose facts are served. See `serve`."""
-    payload = report_payload(SquadFacts.model_validate(report.facts))
-    artifact = ReportSummaryArtifact(report, payload)
+    """The summary of `report`, served next to `facts`, which are its own. See `serve`."""
+    artifact = ReportSummaryArtifact(report, report_payload(facts))
     return await serve(session, artifact, narrator, request=request)

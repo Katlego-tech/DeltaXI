@@ -7,6 +7,7 @@ import { PageHead, PageHeadSkeleton, SquadAsOf } from "@/components/shell/page-h
 import { useNarrated } from "@/components/shell/use-narrated";
 import { getReport } from "@/lib/api";
 import { timestamp } from "@/lib/format";
+import { squadFrom } from "@/lib/squad";
 import { FlagSummary, FlagSummarySkeleton } from "./flag-summary";
 import { ReportSummary, ReportSummarySkeleton } from "./report-summary";
 import { SquadTable } from "./squad-table";
@@ -36,7 +37,7 @@ export function ReportScreen({ gw }: { gw: string | null }) {
           }
           stamp={`Facts built ${timestamp(report.generated_at)}`}
         >
-          <SquadAsOf gameweek={squad_as_of_gameweek} at="/squad_as_of_gameweek /squad/squad_as_of_gameweek" />
+          <SquadAsOf gameweek={squad_as_of_gameweek} from={squadFrom(report)} cited={["", "/squad"]} />
         </PageHead>
         <Brief>
           <ReportSummary report={report} paused={paused} onCheckAgain={checkAgain} />

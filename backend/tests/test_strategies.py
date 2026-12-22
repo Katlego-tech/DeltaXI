@@ -67,7 +67,7 @@ HOLDINGS = json.loads((FIXTURES_DIR / "report/holdings_worked_example.json").rea
 G, GW = 12, 13
 FETCHED = datetime(2026, 11, 29, 19, 50, tzinfo=UTC)
 IDS = ["template", "differentials", "fixture_swings", "captaincy", "chips", "minileague"]
-HEADER = {"gameweek": GW, "squad_as_of_gameweek": G}
+HEADER = {"gameweek": GW, "squad_as_of_gameweek": G, "squad_from_gameweek": G}
 
 RAYA, DE_CUYPER, ROBERTSON, BRANTHWAITE, VUSKOVIC, ROGERS = 1, 115, 502, 230, 504, 40
 ALYSSON, TAVERNIER, RICE, RUDONI, HAALAND, VERBRUGGEN = 52, 68, 13, 183, 411, 109
@@ -175,6 +175,7 @@ def context(**changes: Any) -> StrategyContext:
     values: dict[str, Any] = {
         "gameweek": GW,
         "squad_as_of_gameweek": G,
+        "squad_from_gameweek": G,
         "squad": squad(),
         "players": views(),
         "teams": [
@@ -952,7 +953,7 @@ CAPTAINCY_VERDICT = {
     "summary": "Your GW12 captain Haaland ranks 8 of 11 options (3.8 expected points, selected by "
     "75.4%). Top option: Alysson (7.0 expected points, selected by 0.9%).",
     "fact_refs": [
-        "/squad_as_of_gameweek",
+        "/squad_from_gameweek",
         "/options_count",
         "/captain/web_name",
         "/captain/rank",

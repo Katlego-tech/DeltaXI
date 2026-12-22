@@ -2,6 +2,7 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReportResponse } from "@/lib/api";
+import { afterFreeHit } from "@/test/free-hit";
 import { apiError, mockApi, renderWithQueries } from "@/test/render";
 import { absent, fact, generating, reportExample, showReport, withNarrative } from "@/test/report";
 import { ReportScreen } from "./report-screen";
@@ -79,6 +80,20 @@ describe("cited facts", () => {
     );
     await userEvent.click(show(0));
     expect(cited().map((element) => element.textContent)).toEqual(["13", "GW12"]);
+    expect(within(summary()).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("marks the gameweek the squad is from, with and without a Free Hit", async () => {
+    const both = withNarrative({
+      sentences: [{ ...sentences[0]!, fact_refs: ["/squad_as_of_gameweek", "/squad_from_gameweek"] }],
+    });
+    const { unmount } = await showReport(both);
+    await userEvent.click(show(0));
+    expect(cited().map((element) => element.textContent)).toEqual(["GW12"]);
+    unmount();
+    await showReport(afterFreeHit(both));
+    await userEvent.click(show(0));
+    expect(cited().map((element) => element.textContent)).toEqual(["GW12", "GW11"]);
     expect(within(summary()).getAllByRole("listitem")).toHaveLength(1);
   });
 

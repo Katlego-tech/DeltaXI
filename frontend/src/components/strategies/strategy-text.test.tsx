@@ -2,6 +2,7 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StrategyDetailResponse } from "@/lib/api";
+import { afterFreeHit } from "@/test/free-hit";
 import { apiError } from "@/test/render";
 import { fact } from "@/test/report";
 import {
@@ -78,7 +79,7 @@ describe("cited facts", () => {
     await userEvent.click(first!);
     expect(cited().map((element) => element.textContent)).toEqual(expect.arrayContaining(["Haaland", "8", "11", "3.8"]));
     expect(cited()).not.toContain(fact(`${at}/options/0/web_name`));
-    expect(cited()).toContain(fact(`${at}/squad_as_of_gameweek`));
+    expect(cited()).toContain(fact(`${at}/squad_from_gameweek`));
     expect(within(meaning()).getAllByRole("listitem")).toHaveLength(application!.length);
   });
 
@@ -86,6 +87,17 @@ describe("cited facts", () => {
     await cite("/gameweek", "/squad_as_of_gameweek");
     const head = screen.getByRole("heading", { level: 1 }).parentElement!;
     expect(cited().filter((element) => head.contains(element)).map((element) => element.textContent)).toEqual(["13", "GW12"]);
+    expect(within(meaning()).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("marks both gameweeks of the squad after a Free Hit", async () => {
+    await showStrategy(
+      afterFreeHit(
+        withNarrative({ application: [{ ...application![0]!, fact_refs: ["/squad_as_of_gameweek", "/squad_from_gameweek"] }] }),
+      ),
+    );
+    await userEvent.click(within(meaning()).getByRole("button"));
+    expect(cited().map((element) => element.textContent)).toEqual(["GW12", "GW11"]);
     expect(within(meaning()).getAllByRole("listitem")).toHaveLength(1);
   });
 

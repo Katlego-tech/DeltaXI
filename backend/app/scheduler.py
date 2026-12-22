@@ -37,7 +37,7 @@ from app.fpl_client import (
 from app.freshness import INGESTED
 from app.gameweeks import current_gameweek
 from app.ingest import RunInProgress
-from app.ingest.entry import refresh_entry
+from app.ingest.entry import read_missing_squad, refresh_entry, restore_squad_before
 from app.ingest.leagues import LeaguePass, discover_leagues, ingest_leagues, is_refused_for_good
 from app.ingest.reference import refresh_reference
 from app.ingest.runs import ACTIVE, fail_interrupted_runs, utc_now
@@ -116,6 +116,7 @@ class Scheduler:
         self._leagues = _Leagues(gameweek=0)
         self._own_runs: set[UUID] = set()  # those of the last tick, or since one could not end
         self._facts_built = False  # since the start: the thresholds may have changed
+        self._no_squad_after: UUID | None = None  # the newest run when there was no squad to report
 
     async def run(self) -> None:
         """Tick once a minute until cancelled. No error of a tick ends the loop."""
@@ -159,6 +160,8 @@ class Scheduler:
                 just_done = await self._refresh_entry_if_live(session, me, gameweek, entry_runs)
                 if not just_done:
                     return
+            else:
+                await self._restore_squad_if_due(session, me, gameweek, entry_runs)
             await self._ingest_due_leagues(session, me, gameweek)
             if just_done:
                 await self._log_an_overrun(session, gameweek)
@@ -254,6 +257,23 @@ class Scheduler:
             return False
         self._known_leagues(gameweek).mine = frozenset(league.id for league in leagues)
         return True
+
+    async def _restore_squad_if_due(
+        self, session: AsyncSession, me: int, gameweek: int, runs: Sequence[IngestionRun]
+    ) -> None:
+        """Fetch the squad a Free Hit gave back when that alone is missing. Nothing waits for it.
+
+        Like the reference stage it never stops for good: until the next deadline there is no
+        report without that squad.
+        """
+        if not _may_run(runs, self._now(), afterwards_every=REFERENCE_MAX_AGE):
+            return
+        missing = await read_missing_squad(session, me, gameweek)
+        if missing is None or not await self._has_bootstrap():
+            return
+        await restore_squad_before(
+            session, self._client, me, gameweek, missing, now=self._now, created=self._own_runs
+        )
 
     async def _is_live(self, me: int, gameweek: int) -> bool:
         if not self._may_poll(gameweek):
@@ -364,16 +384,18 @@ class Scheduler:
         if reference is None or entry is None:
             return
         newest = max(reference, entry, key=_finished_at)
-        if _is_incomplete(newest):
-            return  # until there is new reference data
+        if _is_incomplete(newest) or newest.id == self._no_squad_after:
+            return  # until there is new reference data, or a squad
         if self._facts_built and not await _has_newer_rows(session, me, gameweek, newest):
             return
 
         thresholds = Thresholds.from_settings(self._settings)
         try:
             await build_facts(session, me, gameweek, thresholds, now=self._now())
-        except IncompleteData as error:
+        except (IncompleteData, NoSquadYet) as error:
             logger.warning("no report for gameweek %s: %s", gameweek + 1, error)
+            if isinstance(error, NoSquadYet):  # the other is kept on the run
+                self._no_squad_after = newest.id
         else:
             self._facts_built = True
 

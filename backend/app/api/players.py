@@ -14,7 +14,7 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.api.leagues import MAX_STORED_ID, EntryRef
-from app.api.report import no_squad_yet
+from app.api.report import no_squad_yet, not_ready
 from app.db import open_session
 from app.errors import ApiError
 from app.freshness import (
@@ -26,7 +26,7 @@ from app.freshness import (
     read_run_history,
     status_of,
 )
-from app.gameweeks import current_gameweek
+from app.gameweeks import current_gameweek, read_squad_from_gameweek
 from app.metrics import LeagueAssetMetric, LeagueMetrics, MissingPicksError, NoPicksError
 from app.models import (
     GameweekPick,
@@ -40,7 +40,8 @@ from app.models import (
     RunKind,
     Team,
 )
-from app.report.facts import LAST_GAMEWEEK, PlayerFacts, SquadFacts, UtcTimestamp
+from app.narrative.report_summary import stored_facts
+from app.report.facts import LAST_GAMEWEEK, PlayerFacts, UtcTimestamp
 from app.schemas import Envelope, LeagueRef, PositionName, UtcDateTime
 from app.snapshots import compute_metrics, read_report, read_snapshot
 
@@ -97,6 +98,7 @@ class PlayerLeagueView(BaseModel):
 class PlayerResponse(Envelope):
     generated_at: UtcDateTime
     squad_as_of_gameweek: int
+    squad_from_gameweek: int
     player: PlayerProfile
     in_my_squad: bool
     squad_facts: PlayerFacts | None  # null when not in my squad, or when no report has them
@@ -134,7 +136,8 @@ async def get_player(
             raise ApiError("data_incomplete", 503, message, {"missing": missing})
         profile = _profile(player, await session.get_one(Team, player.team_id), snapshot)
 
-        in_my_squad = await session.get(GameweekPick, (me, squad_gameweek, element_id)) is not None
+        squad_from = await _read_squad_from(session, me, squad_gameweek)
+        in_my_squad = await session.get(GameweekPick, (me, squad_from, element_id)) is not None
         squad_facts = None
         if in_my_squad:
             squad_facts = await _read_squad_facts(session, me, squad_gameweek + 1, element_id)
@@ -163,6 +166,7 @@ async def get_player(
         partial=partial,
         stale=stale,
         squad_as_of_gameweek=squad_gameweek,
+        squad_from_gameweek=squad_from,
         player=profile,
         in_my_squad=in_my_squad,
         squad_facts=squad_facts,
@@ -198,14 +202,29 @@ def _profile(player: Player, team: Team, snapshot: PlayerGameweekSnapshot) -> Pl
     )
 
 
+async def _read_squad_from(session: AsyncSession, me: int, gameweek: int) -> int:
+    """The gameweek my squad is from. Raises the `ApiError` for a squad that is not stored."""
+    squad_from = await read_squad_from_gameweek(session, me, gameweek)
+    if squad_from is None:
+        what = f"squad held after gameweek {gameweek}"
+        raise not_ready(what, f"the {what} is not known yet")
+    if squad_from != gameweek:  # the entry run of a gameweek stores the squad of that one
+        mine = select(GameweekPick.element_id).where(
+            GameweekPick.manager_id == me, GameweekPick.gameweek == squad_from
+        )
+        if (await session.exec(mine.limit(1))).first() is None:
+            what = f"squad of gameweek {squad_from}"
+            raise not_ready(what, f"the {what} has not been fetched from FPL yet")
+    return squad_from
+
+
 async def _read_squad_facts(
     session: AsyncSession, me: int, gameweek: int, element_id: int
 ) -> PlayerFacts | None:
     """The player's facts in the newest report on `gameweek`, or None when none is stored."""
     report = await read_report(session, me, gameweek)
-    if report is None:
-        return None
-    return SquadFacts.model_validate(report.facts).players.get(str(element_id))
+    facts = stored_facts(report) if report else None
+    return facts.players.get(str(element_id)) if facts else None
 
 
 async def _read_leagues(

@@ -3,6 +3,7 @@
 import { BackLink } from "@/components/shell/back-link";
 import { DataBanners } from "@/components/shell/data-banners";
 import { ErrorState } from "@/components/shell/error-state";
+import { FreeHitNote } from "@/components/shell/free-hit-note";
 import { PageHead, PageHeadSkeleton } from "@/components/shell/page-head";
 import type { LeagueOverviewResponse } from "@/lib/api";
 import { timestamp } from "@/lib/format";
@@ -55,5 +56,6 @@ const Head = ({ league, gameweek, n_entries, expected_entries, computed_at }: Le
     <p className="mt-1 text-muted-foreground">
       GW{gameweek}, computed over {n_entries} of {expected_entries} entries.
     </p>
+    <FreeHitNote gameweek={gameweek} />
   </PageHead>
 );

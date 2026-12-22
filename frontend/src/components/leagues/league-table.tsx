@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 const ROW =
   "grid grid-cols-12 gap-y-2 border-t border-rule py-3 desk:table-row desk:border-0 desk:*:h-[60px]";
 const FIGURE = "col-span-4";
-const ANALYSIS = "col-span-12 desk:pl-12 desk:text-left";
+const ANALYSIS = "col-span-12 desk:py-2 desk:pl-12 desk:text-left";
 
 /** Every league in the API's order. Without a response it shows its headings and empty rows. */
 export function LeagueTable({ response }: { response?: LeaguesResponse }) {
@@ -103,11 +103,16 @@ function Analysis({ league, gameweek }: { league: LeagueItem; gameweek: number }
 }
 
 /** The newest run may be of another gameweek than the list, so it is named. */
-const Failed = ({ run: { gameweek } }: { run: LeagueRun }) => (
-  <span className="text-notice">The {gameweek === null ? "last" : `GW${gameweek}`} analysis failed</span>
+const Failed = ({ run: { gameweek, error } }: { run: LeagueRun }) => (
+  <span className="min-w-0">
+    <span className="text-notice">The {gameweek === null ? "last" : `GW${gameweek}`} analysis failed</span>
+    {error && <Quiet className="block wrap-anywhere">{error}</Quiet>}
+  </span>
 );
 
-const Quiet = ({ children }: { children: ReactNode }) => <span className="text-muted-foreground">{children}</span>;
+const Quiet = ({ className, children }: { className?: string; children: ReactNode }) => (
+  <span className={cn("text-muted-foreground", className)}>{children}</span>
+);
 
 const Pill = ({ status }: { status: "complete" | "partial" }) => (
   <span

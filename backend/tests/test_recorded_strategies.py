@@ -58,6 +58,17 @@ ELEMENTS = {element["id"]: element for element in BOOTSTRAP["elements"]}
 def stored_rows() -> StoredRows:
     """What ingestion would store. The recordings carry no fetch time, so `NOW` stands in."""
     week = next(row for row in HISTORY["current"] if row["event"] == G)
+    numbers = ManagerGameweek(
+        manager_id=ME,
+        gameweek=G,
+        **{
+            name: week[name]
+            for name in ("points", "total_points", "rank", "overall_rank", "bank", "value")
+        },
+        event_transfers=week["event_transfers"],
+        event_transfers_cost=week["event_transfers_cost"],
+        points_on_bench=week["points_on_bench"],
+    )
     return StoredRows(
         manager=Manager(
             id=ME,
@@ -67,17 +78,8 @@ def stored_rows() -> StoredRows:
             started_event=recorded(f"entry_{ME}")["started_event"],
             updated_at=NOW,
         ),
-        manager_gameweek=ManagerGameweek(
-            manager_id=ME,
-            gameweek=G,
-            **{
-                name: week[name]
-                for name in ("points", "total_points", "rank", "overall_rank", "bank", "value")
-            },
-            event_transfers=week["event_transfers"],
-            event_transfers_cost=week["event_transfers_cost"],
-            points_on_bench=week["points_on_bench"],
-        ),
+        manager_gameweek=numbers,
+        squad_gameweek=numbers,
         picks=[
             GameweekPick(
                 manager_id=ME,
@@ -188,6 +190,7 @@ def context() -> StrategyContext:
     return StrategyContext(
         gameweek=GW,
         squad_as_of_gameweek=G,
+        squad_from_gameweek=squad.squad_from_gameweek,
         squad=squad,
         players=[
             PlayerView(
@@ -319,7 +322,11 @@ def tactics(context: StrategyContext) -> StrategyResultDraft:
         metrics=league_metrics(LEAGUE_ID, LEAGUE_GW, picks, ME, list(LEAGUE_PICKS), NOW),
         comparison=leader_comparison(picks, standings, ME),
     )
-    week = {"gameweek": LEAGUE_GW + 1, "squad_as_of_gameweek": LEAGUE_GW}
+    week = {
+        "gameweek": LEAGUE_GW + 1,
+        "squad_as_of_gameweek": LEAGUE_GW,
+        "squad_from_gameweek": LEAGUE_GW,
+    }
     return run_all(replace(context, leagues=[league], **week))[-1]
 
 

@@ -85,6 +85,7 @@ class LeagueContext:
 class StrategyContext:
     gameweek: int  # the one the advice is for
     squad_as_of_gameweek: int  # the one before it
+    squad_from_gameweek: int  # the one my squad is from: an earlier one after a Free Hit
     squad: SquadFacts
     players: list[PlayerView]  # every player, not only the squad
     teams: list[Team]
@@ -110,6 +111,7 @@ class StrategyFacts(FactsModel):
     strategy_id: str
     gameweek: int
     squad_as_of_gameweek: int
+    squad_from_gameweek: int
 
 
 class NeedsDataFacts(StrategyFacts):
@@ -221,6 +223,7 @@ def _run(strategy: Strategy, ctx: StrategyContext) -> StrategyResultDraft:
             strategy_id=strategy.id,
             gameweek=ctx.gameweek,
             squad_as_of_gameweek=ctx.squad_as_of_gameweek,
+            squad_from_gameweek=ctx.squad_from_gameweek,
             missing=[DataNeed.league],
         )
     else:

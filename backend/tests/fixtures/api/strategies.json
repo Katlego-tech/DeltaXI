@@ -1,6 +1,7 @@
 {
   "gameweek": 13,
   "squad_as_of_gameweek": 12,
+  "squad_from_gameweek": 12,
   "generated_at": "2026-11-29T19:52:10Z",
   "status": "complete",
   "partial": null,
@@ -156,7 +157,7 @@
         "outcome": "consider_action",
         "summary": "Your GW12 captain Haaland ranks 8 of 11 options (3.8 expected points, selected by 75.4%). Top option: Alysson (7.0 expected points, selected by 0.9%).",
         "fact_refs": [
-          "/squad_as_of_gameweek",
+          "/squad_from_gameweek",
           "/options_count",
           "/captain/web_name",
           "/captain/rank",

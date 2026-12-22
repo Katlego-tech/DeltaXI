@@ -1,6 +1,7 @@
 {
   "gameweek": 13,
   "squad_as_of_gameweek": 12,
+  "squad_from_gameweek": 12,
   "squad": {
     "players": {
       "411": {
@@ -480,6 +481,7 @@
         "strategy_id": "template",
         "gameweek": 13,
         "squad_as_of_gameweek": 12,
+        "squad_from_gameweek": 12,
         "threshold": "25.0",
         "pool_size": 15,
         "owned_count": 7,

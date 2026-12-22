@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { FixtureFact, PlayerResponse, PlayerStatus, Position } from "@/lib/api";
+import { afterFreeHit } from "@/test/free-hit";
 import { missingEntry, upstreamDown } from "@/test/leagues";
 import {
   inventedPlayer,
@@ -41,6 +42,11 @@ describe("the head", () => {
   ])("says where %s stands", async (_, body, place) => {
     await showPlayer(body);
     expect(screen.getByText(`Man City, forward. ${place} at the GW12 deadline.`)).toBeVisible();
+  });
+
+  it("names the gameweek of the squad given back after a Free Hit", async () => {
+    await showPlayer(afterFreeHit(playerExample));
+    expect(screen.getByText("Man City, forward. In your starting XI as captain at the GW11 deadline.")).toBeVisible();
   });
 
   it.each<[Position, string]>([

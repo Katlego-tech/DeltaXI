@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { BackLink } from "@/components/shell/back-link";
 import { DataBanners } from "@/components/shell/data-banners";
 import { ErrorState } from "@/components/shell/error-state";
+import { FreeHitNote } from "@/components/shell/free-hit-note";
 import { PageHead, PageHeadSkeleton } from "@/components/shell/page-head";
 import { useApi } from "@/components/shell/use-api";
 import { getRivalSquad, type ComparedPick } from "@/lib/api";
@@ -50,6 +51,7 @@ export function SquadComparison({ id, entryId, gw }: SquadComparisonProps) {
         <p className="mt-1 text-muted-foreground">
           {`${data.league.name}, squads at the GW${data.gameweek} deadline. ${inBoth(data.shared_element_ids.length)}`}
         </p>
+        <FreeHitNote gameweek={data.gameweek} />
       </PageHead>
       <LinkKey />
       <Columns links={<SharedLinks {...data} />}>

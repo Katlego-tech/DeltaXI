@@ -1,6 +1,7 @@
 {
   "gameweek": 13,
   "squad_as_of_gameweek": 12,
+  "squad_from_gameweek": 12,
   "squad": {
     "players": {
       "1": {

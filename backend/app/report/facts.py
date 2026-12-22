@@ -23,6 +23,7 @@ from pydantic import (
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.gameweeks import squad_from_gameweek
 from app.models import (
     ChipName,
     ChipPlay,
@@ -52,7 +53,7 @@ TRANSFERS_SELL_ON_FEE = Decimal("0.5")
 
 
 class NoSquadYet(Exception):
-    """No picks are stored for the gameweek before the report's."""
+    """No picks are stored for the squad the manager holds."""
 
 
 class GameweekOutOfRange(ValueError):
@@ -168,6 +169,7 @@ class SquadFacts(_Facts):
     manager_id: int
     gameweek: int
     squad_as_of_gameweek: int
+    squad_from_gameweek: int  # an earlier one after a Free Hit: the players are its lineup
     bank: int
     squad_value: int
     overall_rank: int | None
@@ -226,7 +228,8 @@ class StoredRows:
     """Everything the facts of one report are derived from."""
 
     manager: Manager
-    manager_gameweek: ManagerGameweek
+    manager_gameweek: ManagerGameweek  # of the gameweek before the report's
+    squad_gameweek: ManagerGameweek  # of the gameweek the picks are from
     picks: list[GameweekPick]
     players: dict[int, Player]
     teams: dict[int, Team]
@@ -241,7 +244,7 @@ class StoredRows:
 async def build_squad_facts(
     session: AsyncSession, manager_id: int, gw: int, *, tough_run_fdr: Decimal
 ) -> SquadFacts:
-    """The facts for the report on gameweek `gw`, about the squad of the gameweek before it.
+    """The facts for the report on gameweek `gw`, about the squad held since the last deadline.
 
     Raises `GameweekOutOfRange`, `NoSquadYet` or `IncompleteData`.
     """
@@ -252,7 +255,14 @@ async def build_squad_facts(
 
 
 async def _read_rows(session: AsyncSession, manager_id: int, gw: int) -> StoredRows:
-    squad_gw = gw - 1
+    as_of = gw - 1
+    manager = await session.get(Manager, manager_id)
+    if manager is None:
+        raise NoSquadYet(f"no picks for manager {manager_id} in gameweek {as_of}")
+    chip_plays = (
+        await session.exec(select(ChipPlay).where(ChipPlay.manager_id == manager_id))
+    ).all()
+    squad_gw = _squad_from(manager, chip_plays, as_of)
     picks = (
         await session.exec(
             select(GameweekPick).where(
@@ -270,7 +280,7 @@ async def _read_rows(session: AsyncSession, manager_id: int, gw: int) -> StoredR
                 IngestionRun.kind == RunKind.entry,
                 IngestionRun.status == RunStatus.complete,
                 IngestionRun.target_id == manager_id,
-                IngestionRun.gameweek == squad_gw,
+                IngestionRun.gameweek == as_of,
                 col(IngestionRun.finished_at).is_not(None),
             )
             .order_by(col(IngestionRun.started_at).desc())
@@ -278,10 +288,9 @@ async def _read_rows(session: AsyncSession, manager_id: int, gw: int) -> StoredR
         )
     ).first()
     if picks_fetched_at is None:
-        raise IncompleteData(f"complete entry run for manager {manager_id} in gameweek {squad_gw}")
-    manager_gameweek = await session.get(ManagerGameweek, (manager_id, squad_gw))
-    if manager_gameweek is None:
-        raise IncompleteData(f"bank, value and rank of manager {manager_id} in gameweek {squad_gw}")
+        raise IncompleteData(f"complete entry run for manager {manager_id} in gameweek {as_of}")
+    manager_gameweek = await _read_numbers(session, manager_id, as_of)
+    squad_gameweek = await _read_numbers(session, manager_id, squad_gw)
 
     element_ids = [pick.element_id for pick in picks]
     players = await session.exec(select(Player).where(col(Player.id).in_(element_ids)))
@@ -293,15 +302,15 @@ async def _read_rows(session: AsyncSession, manager_id: int, gw: int) -> StoredR
     )
     # Five gameweeks back and five ahead; a fixture without a gameweek is never in range.
     fixtures = await session.exec(
-        select(Fixture).where(col(Fixture.gameweek).between(squad_gw - 4, squad_gw + 5))
+        select(Fixture).where(col(Fixture.gameweek).between(as_of - 4, as_of + 5))
     )
     transfers = await session.exec(
         select(ManagerTransfer).where(ManagerTransfer.manager_id == manager_id)
     )
-    chip_plays = await session.exec(select(ChipPlay).where(ChipPlay.manager_id == manager_id))
     return StoredRows(
-        manager=await session.get_one(Manager, manager_id),
+        manager=manager,
         manager_gameweek=manager_gameweek,
+        squad_gameweek=squad_gameweek,
         picks=list(picks),
         players={player.id: player for player in players},
         teams={team.id: team for team in await session.exec(select(Team))},
@@ -312,6 +321,26 @@ async def _read_rows(session: AsyncSession, manager_id: int, gw: int) -> StoredR
         transfers=list(transfers),
         picks_fetched_at=picks_fetched_at,
     )
+
+
+async def _read_numbers(session: AsyncSession, manager_id: int, gameweek: int) -> ManagerGameweek:
+    row = await session.get(ManagerGameweek, (manager_id, gameweek))
+    if row is None:
+        raise IncompleteData(f"bank, value and rank of manager {manager_id} in gameweek {gameweek}")
+    return row
+
+
+def _started_event(manager: Manager) -> int:
+    if manager.started_event is None:
+        raise IncompleteData(f"started_event of manager {manager.id}")
+    return manager.started_event
+
+
+def _squad_from(manager: Manager, chip_plays: Iterable[ChipPlay], as_of: int) -> int:
+    squad_gw = squad_from_gameweek(chip_plays, _started_event(manager), as_of)
+    if squad_gw is None:
+        raise NoSquadYet(f"manager {manager.id} holds no squad after gameweek {as_of}")
+    return squad_gw
 
 
 # --- Deriving ---
@@ -325,19 +354,21 @@ def derive_facts(rows: StoredRows, gw: int, *, tough_run_fdr: Decimal) -> SquadF
         # Without this an empty schedule would read as a blank for every team.
         raise IncompleteData(f"fixtures of gameweek {gw}")
 
+    squad_gw = _squad_from(rows.manager, rows.chip_plays, gw - 1)
     picks = sorted(rows.picks, key=lambda pick: pick.position)
     players = {str(pick.element_id): _player_facts(rows, pick, gw) for pick in picks}
     return SquadFacts(
         manager_id=rows.manager.id,
         gameweek=gw,
         squad_as_of_gameweek=gw - 1,
-        bank=rows.manager_gameweek.bank,
-        squad_value=rows.manager_gameweek.value,
+        squad_from_gameweek=squad_gw,
+        bank=rows.squad_gameweek.bank,
+        squad_value=rows.squad_gameweek.value,
         overall_rank=rows.manager_gameweek.overall_rank,
         chips_available=chips_available(rows.chip_windows, rows.chip_plays, gw),
         players=players,
         holdings={
-            element_id: _holding_facts(rows, player, gw - 1)
+            element_id: _holding_facts(rows, player, squad_gw)
             for element_id, player in players.items()
         },
         flags=[
@@ -457,15 +488,9 @@ def _average(fixtures: Sequence[FixtureFact]) -> str | None:
 
 def _holding_facts(rows: StoredRows, player: PlayerFacts, squad_gw: int) -> HoldingFacts:
     """What the manager paid for a player, and what he would sell for."""
-    started_event = rows.manager.started_event
-    if started_event is None:
-        raise IncompleteData(f"started_event of manager {rows.manager.id}")
+    started_event = _started_event(rows.manager)
     # A Free Hit squad is undone after its gameweek, and its transfers with it.
-    undone = {
-        play.gameweek
-        for play in rows.chip_plays
-        if play.name == ChipName.freehit and play.gameweek != squad_gw
-    }
+    undone = {play.gameweek for play in rows.chip_plays if play.name == ChipName.freehit}
     bought = max(
         (
             transfer

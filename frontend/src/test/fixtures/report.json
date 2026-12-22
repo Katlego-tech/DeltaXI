@@ -1,15 +1,17 @@
 {
   "gameweek": 13,
   "squad_as_of_gameweek": 12,
+  "squad_from_gameweek": 12,
   "generated_at": "2026-11-29T19:51:30Z",
   "status": "complete",
   "partial": null,
   "stale": null,
-  "facts_hash": "53ff20d062f424062720abfba419cc555eeab0836e154b83fa3b5a6fb60fc8e0",
+  "facts_hash": "5e4439f04272edd842c7f8f25644711f09aaa0d40fc3d7e23e5fe64bde97651e",
   "facts": {
     "manager_id": 1,
     "gameweek": 13,
     "squad_as_of_gameweek": 12,
+    "squad_from_gameweek": 12,
     "bank": 5,
     "squad_value": 1000,
     "overall_rank": 100000,

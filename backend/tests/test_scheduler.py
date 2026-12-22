@@ -21,7 +21,7 @@ from ingest_rows import stored
 from redis.asyncio import Redis
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
-from sqlmodel import col, func, select, update
+from sqlmodel import col, delete, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app import main
@@ -34,6 +34,8 @@ from app.ingest.lineup import deadline_lineup
 from app.ingest.reference import FIXTURES_FETCHED_KEY, refresh_reference
 from app.ingest.runs import move_run
 from app.models import (
+    ChipName,
+    ChipPlay,
     GameweekPick,
     IngestionRun,
     LeagueEntry,
@@ -753,6 +755,140 @@ async def test_facts_that_cannot_be_built_say_what_is_missing(
     assert len(await stored(db, Report)) == 1
     assert [run.error for run in await runs(db)] == [None] * len(await runs(db))
     assert (await api.get("/api/v1/report")).status_code == 200
+
+
+# --- A Free Hit gameweek stored before the squad given back was fetched ---
+
+BEFORE = f"entry/{ME}/event/{G - 1}/picks/"
+# Constructed: the recorded squad of G stands in for the one of the gameweek before.
+EARLIER_PICKS: dict[str, Any] = json.loads(deadline_picks(ME))
+EARLIER_PICKS["entry_history"] = {**EARLIER_PICKS["entry_history"], "event": G - 1}
+
+
+async def play_chip(db: AsyncSession, gameweek: int) -> None:
+    """Constructed: a Free Hit in `gameweek`, and no report since."""
+    await db.exec(delete(ChipPlay).where(col(ChipPlay.manager_id) == ME))
+    played = DEADLINE - timedelta(weeks=G - gameweek, hours=1)
+    db.add(ChipPlay(manager_id=ME, name=ChipName.freehit, gameweek=gameweek, played_at=played))
+    await db.exec(delete(Report))
+    await db.exec(delete(StrategyResult))
+    await db.commit()
+
+
+async def test_the_squad_given_back_is_fetched_when_only_it_is_missing(
+    db: AsyncSession, start: Callable[..., Scheduler], play: Play, fpl: World
+) -> None:
+    await play(start())
+    await play_chip(db, G)
+    fpl.answers[BEFORE] = ok(EARLIER_PICKS)
+    scheduler = start()
+    assert await play(scheduler) == [BEFORE]
+    assert await outcomes(db, RunKind.entry) == ["complete", "complete"]
+    [report] = await stored(db, Report)
+    assert (report.gameweek, report.facts["squad_from_gameweek"]) == (G + 1, G - 1)
+    assert await stored(db, StrategyResult) != []
+    assert await play(scheduler, 10) == []
+
+
+async def test_a_squad_given_back_that_fpl_never_shows_holds_up_nothing_else(
+    db: AsyncSession,
+    start: Callable[..., Scheduler],
+    play: Play,
+    clock: FakeClock,
+    redis: Redis,
+    fpl: World,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await play(start())
+    await play_chip(db, G)
+    await db.exec(delete(IngestionRun).where(col(IngestionRun.kind) == RunKind.league))
+    await db.commit()
+    fpl.answers[BEFORE] = httpx.Response(404)
+    capture(caplog)
+    asked = await play(start(), 120)
+    assert asked.count(BEFORE) == 13
+    assert POLL not in asked
+    assert await outcomes(db, RunKind.league) == ["complete", "complete"]
+    failed = [run for run in await runs(db, RunKind.entry) if run.status == RunStatus.failed]
+    assert len(failed) == 13
+    assert min(pauses(failed)) >= timedelta(minutes=5)
+    assert await stored(db, Report) == []
+    said = f"no report for gameweek {G + 1}: no picks for manager {ME} in gameweek {G - 1}"
+    assert caplog.text.count(said) == 1
+    scheduler = start()
+    assert await play(scheduler, 10) == []  # the count is in the database
+
+    # From then on it is asked for every 12 hours, next to the reference data.
+    for _ in range(2):
+        await later(clock, redis)
+        assert await play(scheduler, 60) == [*REFERENCE, BEFORE]
+
+
+async def test_a_squad_given_back_is_fetched_after_an_outage_that_used_up_the_tries(
+    db: AsyncSession,
+    start: Callable[..., Scheduler],
+    play: Play,
+    clock: FakeClock,
+    redis: Redis,
+    fpl: World,
+) -> None:
+    await play(start())
+    await play_chip(db, G)
+    fpl.answers[""] = unavailable()  # to everything
+    scheduler = start()
+    during = await play(scheduler, 120)
+    tried = [run for run in await runs(db, RunKind.entry) if run.status == RunStatus.failed]
+    assert len(tried) == 13
+    assert during == [BEFORE] * 13 * 4  # the client asks 4 times before it gives up
+
+    fpl.answers = {BEFORE: ok(EARLIER_PICKS)}
+    assert await play(scheduler, 60, every=600) == []  # ten hours
+    await later(clock, redis, timedelta(hours=3))
+    assert await play(scheduler) == [*REFERENCE, BEFORE]
+    [report] = await stored(db, Report)
+    assert report.facts["squad_from_gameweek"] == G - 1
+    assert await play(scheduler, 10) == []
+
+
+async def test_the_next_deadline_ends_the_tries_for_a_squad_given_back(
+    db: AsyncSession,
+    start: Callable[..., Scheduler],
+    play: Play,
+    clock: FakeClock,
+    redis: Redis,
+    fpl: World,
+) -> None:
+    await play(start())
+    await play_chip(db, G)
+    fpl.answers[BEFORE] = httpx.Response(404)
+    scheduler = start()
+    assert await play(scheduler, 10) == [BEFORE] * 2
+
+    fpl.leagues = {}
+    coming = f"entry/{ME}/event/{G + 1}/picks/"
+    fpl.answers[coming] = ok(recorded(f"picks_{ME}_gw{G + 1}.json"))
+    [deadline] = [row["deadline_time"] for row in BOOTSTRAP["events"] if row["id"] == G + 1]
+    move_to(clock, datetime.fromisoformat(deadline) + MINUTE)
+    await redis.delete(BOOTSTRAP_KEY, FIXTURES_FETCHED_KEY)
+    asked = await play(scheduler, 24 * 6, every=600)
+    assert asked.count(f"entry/{ME}/history/") == 1
+    assert BEFORE not in asked
+    newest = (await runs(db, RunKind.entry))[-1]
+    assert (newest.gameweek, newest.status) == (G + 1, RunStatus.complete)
+    [report] = await stored(db, Report)
+    assert (report.gameweek, report.squad_as_of_gameweek) == (G + 2, G + 1)
+
+
+@pytest.mark.parametrize("chip", [None, G - 2])
+async def test_without_a_free_hit_in_the_last_gameweek_a_complete_entry_run_is_left_alone(
+    db: AsyncSession, start: Callable[..., Scheduler], play: Play, chip: int | None
+) -> None:
+    await play(start())
+    if chip is not None:
+        await play_chip(db, chip)
+    assert await play(start(), 10) == []
+    assert await outcomes(db, RunKind.entry) == ["complete"]
+    assert len(await stored(db, Report)) == 1
 
 
 # --- Restarts ---

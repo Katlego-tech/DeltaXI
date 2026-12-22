@@ -30,6 +30,7 @@ def strategy_payload(result: StrategyResult, squad: SquadFacts) -> Json:
     return {
         "gameweek": result.gameweek,
         "squad_as_of_gameweek": result.facts["squad_as_of_gameweek"],
+        "squad_from_gameweek": squad.squad_from_gameweek,
         "squad": {"players": {id_: facts for id_, facts in players.items() if id_ in mentioned}},
         "strategies": {
             result.strategy_id: {"facts": _trimmed(result.facts), "verdict": verdict},

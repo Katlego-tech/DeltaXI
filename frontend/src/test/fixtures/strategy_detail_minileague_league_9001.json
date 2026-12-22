@@ -1,6 +1,7 @@
 {
   "gameweek": 13,
   "squad_as_of_gameweek": 12,
+  "squad_from_gameweek": 12,
   "generated_at": "2026-11-29T19:52:10Z",
   "status": "complete",
   "partial": null,
@@ -17,11 +18,12 @@
     "analysed": true
   },
   "facts_hash": "0000000000000000000000000000000000000000000000000000000000000001",
-  "squad_facts_hash": "53ff20d062f424062720abfba419cc555eeab0836e154b83fa3b5a6fb60fc8e0",
+  "squad_facts_hash": "5e4439f04272edd842c7f8f25644711f09aaa0d40fc3d7e23e5fe64bde97651e",
   "facts": {
     "strategy_id": "minileague",
     "gameweek": 13,
     "squad_as_of_gameweek": 12,
+    "squad_from_gameweek": 12,
     "league_id": 9001,
     "league_status": "complete",
     "n_entries": 2,
@@ -118,6 +120,7 @@
     "manager_id": 1,
     "gameweek": 13,
     "squad_as_of_gameweek": 12,
+    "squad_from_gameweek": 12,
     "bank": 5,
     "squad_value": 1000,
     "overall_rank": 100000,

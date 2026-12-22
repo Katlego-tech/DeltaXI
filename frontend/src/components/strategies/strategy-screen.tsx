@@ -9,6 +9,7 @@ import { PageHead, PageHeadSkeleton, SquadAsOf } from "@/components/shell/page-h
 import { useNarrated } from "@/components/shell/use-narrated";
 import { getStrategy } from "@/lib/api";
 import { timestamp } from "@/lib/format";
+import { squadFrom } from "@/lib/squad";
 import { SPLIT } from "./split";
 import { StrategyFacts } from "./strategy-facts";
 import { MEANING, StrategyText } from "./strategy-text";
@@ -67,10 +68,7 @@ export function StrategyScreen({ id, leagueId }: StrategyScreenProps) {
         }
         stamp={`Checked ${timestamp(data.generated_at)}`}
       >
-        <SquadAsOf
-          gameweek={squad_as_of_gameweek}
-          at={`/squad_as_of_gameweek ${at}/squad_as_of_gameweek /squad/squad_as_of_gameweek`}
-        />
+        <SquadAsOf gameweek={squad_as_of_gameweek} from={squadFrom(data)} cited={["", at, "/squad"]} />
       </PageHead>
       <VerdictLine verdict={data.verdict} />
       <div className={SPLIT}>

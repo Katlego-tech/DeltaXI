@@ -93,6 +93,7 @@ class MiniLeagueTactics:
             strategy_id=self.id,
             gameweek=ctx.gameweek,
             squad_as_of_gameweek=ctx.squad_as_of_gameweek,
+            squad_from_gameweek=ctx.squad_from_gameweek,
             league_id=league.league.id,
             league_status=metrics.status if metrics else None,
             n_entries=metrics.n_entries if metrics else None,

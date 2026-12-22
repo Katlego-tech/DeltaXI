@@ -102,6 +102,7 @@ class Template:
             strategy_id=self.id,
             gameweek=ctx.gameweek,
             squad_as_of_gameweek=ctx.squad_as_of_gameweek,
+            squad_from_gameweek=ctx.squad_from_gameweek,
             threshold=threshold_text(threshold),
             pool_size=len(players),
             owned_count=len(owned),

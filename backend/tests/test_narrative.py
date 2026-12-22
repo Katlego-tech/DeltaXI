@@ -202,7 +202,18 @@ def test_input_hash_covers_the_payload_the_prompt_version_and_the_model(
 
 
 def test_system_prompt_is_the_designs() -> None:
-    assert (len(prompts.SYSTEM_PROMPT), len(prompts.SYSTEM_PROMPT.split())) == (5_767, 949)
+    assert (len(prompts.SYSTEM_PROMPT), len(prompts.SYSTEM_PROMPT.split())) == (6_209, 1_018)
+
+
+def test_the_prompt_says_which_squad_it_is() -> None:
+    assert prompts.PROMPT_VERSION == "3"
+    assert (
+        "The 15 players are the lineup set at the squad_from_gameweek deadline. When that differs "
+        "from squad_as_of_gameweek, the manager played Free Hit in squad_as_of_gameweek and FPL "
+        'has given the earlier squad back. Say it only as "played Free Hit in '
+        'GW<squad_as_of_gameweek>", in a sentence that cites both fields and names no gameweek '
+        "other than those two. Say nothing else about a Free Hit unless you cite the chips facts."
+    ) in prompts.SYSTEM_PROMPT
 
 
 # --- What is sent ---
@@ -544,7 +555,9 @@ async def test_requests_for_two_rows_of_a_gameweek_start_one_generation(
     async def ask(row: Report) -> str:
         async with open_session(engine) as session:
             report = await session.get_one(Report, row.id)
-            block = await narrative_block(session, report, app.narrator, request=True)
+            block = await narrative_block(
+                session, report, SquadFacts.model_validate(report.facts), app.narrator, request=True
+            )
             return block.state
 
     rows = stored_reports(app.session)

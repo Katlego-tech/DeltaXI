@@ -1,5 +1,5 @@
 {
-  "gameweek": 13, "squad_as_of_gameweek": 12,
+  "gameweek": 13, "squad_as_of_gameweek": 12, "squad_from_gameweek": 12,
   "generated_at": "2026-11-29T19:50:00Z", "status": "complete", "partial": null, "stale": null,
   "player": {
     "element_id": 411, "web_name": "Haaland", "first_name": "Erling", "second_name": "Haaland",

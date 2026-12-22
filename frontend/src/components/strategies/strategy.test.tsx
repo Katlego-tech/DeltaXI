@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { CaptainOption, CurrentCaptain } from "@/lib/api";
 import { upstreamDown } from "@/test/leagues";
+import { afterFreeHit, GIVEN_BACK } from "@/test/free-hit";
 import { apiError, reads } from "@/test/render";
 import {
   captaincyExample,
@@ -40,6 +41,12 @@ describe("the head", () => {
     ).toBeVisible();
     expect(screen.getByText("Checked 29 Nov, 19:52 UTC")).toBeVisible();
     expect(screen.getByRole("link", { name: "Strategies" })).toHaveAttribute("href", "/strategies");
+  });
+
+  it("says after a Free Hit that this is the squad FPL gave back", async () => {
+    await showStrategy(afterFreeHit(captaincyExample));
+    expect(screen.getByText(reads(GIVEN_BACK))).toBeVisible();
+    expect(screen.queryByText(/Squad as of/)).not.toBeInTheDocument();
   });
 
   it("names the league of mini-league tactics", async () => {
@@ -203,6 +210,11 @@ describe("captaincy", () => {
       `Haaland, your GW12 captain, is not an option: ${words}.`,
     );
     expect(namesIn(OPTIONS)).not.toContain("Haaland");
+  });
+
+  it("names the gameweek of the squad given back as the captain's", async () => {
+    await showStrategy(afterFreeHit(withCaptain({ ineligible_reason: "status_i" })));
+    expect(screen.getByText(reads(/is not an option/))).toHaveTextContent(/^Haaland, your GW11 captain, is/);
   });
 
   it("says when there is nobody to choose from", async () => {

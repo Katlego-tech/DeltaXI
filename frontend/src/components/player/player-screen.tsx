@@ -8,7 +8,7 @@ import { useApi } from "@/components/shell/use-api";
 import { getPlayer, type PlayerResponse } from "@/lib/api";
 import { timestamp } from "@/lib/format";
 import { backFrom, type Origin } from "@/lib/href";
-import { FIRST_BENCH_SLOT } from "@/lib/squad";
+import { FIRST_BENCH_SLOT, squadFrom } from "@/lib/squad";
 import { POSITIONS } from "@/lib/words";
 import { PlayerFactsList } from "./player-facts";
 import { PlayerFixtures } from "./player-fixtures";
@@ -48,11 +48,11 @@ export function PlayerScreen({ elementId, from }: PlayerScreenProps) {
 }
 
 function Head(response: PlayerResponse) {
-  const { player, generated_at, squad_as_of_gameweek } = response;
+  const { player, generated_at } = response;
   return (
     <PageHead title={`${player.first_name} ${player.second_name}`} stamp={`Player data from ${timestamp(generated_at)}`}>
       <p className="mt-1 text-muted-foreground">
-        {`${player.team_name}, ${POSITIONS[player.position]}. ${placeOf(response)} at the GW${squad_as_of_gameweek} deadline.`}
+        {`${player.team_name}, ${POSITIONS[player.position]}. ${placeOf(response)} at the GW${squadFrom(response)} deadline.`}
       </p>
     </PageHead>
   );

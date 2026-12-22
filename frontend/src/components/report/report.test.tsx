@@ -2,6 +2,7 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FixtureFact, ReportResponse, StaleInfo } from "@/lib/api";
+import { afterFreeHit, GIVEN_BACK } from "@/test/free-hit";
 import { apiError, mockApi, reads, renderWithQueries } from "@/test/render";
 import { fact, reportExample, showReport, withPlayer } from "@/test/report";
 import { ReportScreen } from "./report-screen";
@@ -25,6 +26,13 @@ describe("the head", () => {
       screen.getByText(reads("Squad as of the GW12 deadline. Transfers since then are not visible to DeltaXI.")),
     ).toBeVisible();
     expect(screen.getByText("Facts built 29 Nov, 19:51 UTC")).toBeVisible();
+    expect(screen.queryByText(/Free Hit|at the GW/)).not.toBeInTheDocument();
+  });
+
+  it("says after a Free Hit that this is the squad FPL gave back", async () => {
+    await showReport(afterFreeHit(reportExample));
+    expect(screen.getByText(reads(GIVEN_BACK))).toBeVisible();
+    expect(screen.queryByText(/Squad as of/)).not.toBeInTheDocument();
   });
 });
 
@@ -261,6 +269,15 @@ describe("the team", () => {
       "Bench boost",
       "Triple captain",
     ]);
+  });
+
+  it("dates the bank and the value of a squad given back after a Free Hit", async () => {
+    await showReport(afterFreeHit(reportExample));
+    const label = (words: string) => screen.getByText(words, { selector: "dt" }).textContent;
+    expect(label("In the bank")).toBe("In the bank at the GW11 deadline");
+    expect(label("Team value")).toBe("Team value bank included, at the GW11 deadline");
+    expect(label("Overall rank")).toBe("Overall rank");
+    expect(screen.getByRole("table", { name: "Your squad as of the GW11 deadline" })).toBeVisible();
   });
 
   it("shows a missing rank as missing and no chips as none", async () => {
