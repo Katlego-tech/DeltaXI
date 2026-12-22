@@ -103,11 +103,16 @@ function Analysis({ league, gameweek }: { league: LeagueItem; gameweek: number }
 }
 
 /** The newest run may be of another gameweek than the list, so it is named. */
-const Failed = ({ run: { gameweek } }: { run: LeagueRun }) => (
-  <span className="text-notice">The {gameweek === null ? "last" : `GW${gameweek}`} analysis failed</span>
+const Failed = ({ run: { gameweek, error } }: { run: LeagueRun }) => (
+  <span className="min-w-0">
+    <span className="text-notice">The {gameweek === null ? "last" : `GW${gameweek}`} analysis failed</span>
+    {error && <Quiet className="block wrap-anywhere">{error}</Quiet>}
+  </span>
 );
 
-const Quiet = ({ children }: { children: ReactNode }) => <span className="text-muted-foreground">{children}</span>;
+const Quiet = ({ className, children }: { className?: string; children: ReactNode }) => (
+  <span className={cn("text-muted-foreground", className)}>{children}</span>
+);
 
 const Pill = ({ status }: { status: "complete" | "partial" }) => (
   <span
