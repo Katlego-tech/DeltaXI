@@ -16,7 +16,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app import __main__ as cli
 from app.cache import TtlCache
 from app.fpl_client import FplClient
-from app.ingest import GameweekNotLive, RunInProgress
+from app.ingest import UNKNOWN_ENTRY_ERROR, GameweekNotLive, RunInProgress
 from app.ingest.entry import refresh_entry
 from app.ingest.reference import refresh_reference
 from app.models import (
@@ -279,6 +279,7 @@ async def test_an_unknown_entry_is_refused(
     run = await refresh(0)
     assert fpl.paths == ["entry/0/"]
     assert (run.status, run.error) == (RunStatus.failed, "FPL has no entry 0")
+    assert run.error.startswith(UNKNOWN_ENTRY_ERROR)  # how the report endpoint recognises it
     assert (run.target_id, run.request_count) == (0, 1)
     assert await counts(db) == NOTHING
 
@@ -423,6 +424,21 @@ async def test_a_refusal_is_explained(
     clock.now -= timedelta(days=200).total_seconds()
     assert await command(["refresh-entry"]) == 1
     assert "no deadline has passed yet this season" in capsys.readouterr().err
+
+
+async def test_a_run_left_behind_is_named(
+    db: AsyncSession, command: Callable[..., Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    left = IngestionRun(kind=RunKind.reference, status=RunStatus.running, started_at=FETCHED_AT)
+    db.add(left)
+    await db.commit()
+    assert await command(["refresh-reference"]) == 1
+    message = capsys.readouterr().err
+    assert str(left.id) in message
+    assert "running since 2026-12-22 09:43:54 UTC" in message
+    assert "killed" in message
+    (row,) = await stored(db, IngestionRun)
+    assert row.status == RunStatus.running  # recovery belongs to the scheduler
 
 
 async def test_an_unreachable_database_is_explained(
