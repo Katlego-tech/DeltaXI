@@ -20,6 +20,7 @@ from app.ingest.leagues import (
     discover_leagues,
     ingest_leagues,
     read_standing_entries,
+    require_live,
     skip_reason_of,
 )
 from app.ingest.reference import current_event, refresh_reference
@@ -124,10 +125,13 @@ async def _run_leagues(
     me = await session.exec(select(Manager.id).where(Manager.is_me))
     if me.first() != entry_id:
         raise CannotRun("your squad is not stored: run refresh-entry first")
-    current = current_event((await client.get_bootstrap()).events, utc_now())
+    # All that can be refused is refused here, before the leagues are asked for.
+    events, now = (await client.get_bootstrap()).events, utc_now()
+    current = current_event(events, now)
     if current is None:
         raise GameweekNotLive(None)
     gameweek: int = current if arguments.gw is None else arguments.gw
+    require_live(events, gameweek, now)
     if gameweek < current and not await read_standing_entries(session, gameweek, arguments.league):
         raise StandingsNotStored(gameweek, arguments.league)
     leagues = await discover_leagues(session, client, entry_id, size_cap=size_cap, now=utc_now())
