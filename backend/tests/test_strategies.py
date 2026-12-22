@@ -15,8 +15,25 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-import app.strategies as strategies
 import pytest
+from pydantic import ValidationError
+
+import app.strategies as strategies
+from app.config import Settings
+from app.metrics import LeagueAssetMetric, LeagueMetrics
+from app.models import (
+    ChipName,
+    ChipPlay,
+    ChipWindow,
+    Fixture,
+    LeagueEligibility,
+    MiniLeague,
+    PlayerGameweekSnapshot,
+    PlayerStatus,
+    Position,
+    Team,
+)
+from app.report.facts import SquadFacts
 from app.strategies import (
     REGISTRY,
     DataNeed,
@@ -39,23 +56,6 @@ from app.strategies.chips import ChipsFacts
 from app.strategies.differentials import DifferentialsFacts
 from app.strategies.fixture_swings import FixtureSwingsFacts
 from app.strategies.template import TemplateFacts
-from pydantic import ValidationError
-
-from app.config import Settings
-from app.metrics import LeagueAssetMetric, LeagueMetrics
-from app.models import (
-    ChipName,
-    ChipPlay,
-    ChipWindow,
-    Fixture,
-    LeagueEligibility,
-    MiniLeague,
-    PlayerGameweekSnapshot,
-    PlayerStatus,
-    Position,
-    Team,
-)
-from app.report.facts import SquadFacts
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 REFERENCE = json.loads((FIXTURES_DIR / "strategies/reference_gw13.json").read_text("utf-8"))
