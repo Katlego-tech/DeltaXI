@@ -17,7 +17,6 @@ from test_ingest_entry import refresh as refresh  # a fixture
 from test_lineup import FINISHED, POSITIONS, TWO_SUBSTITUTIONS
 from test_lineup import SUBSTITUTED as SUBSTITUTED_RESPONSES
 
-from app.db import open_session
 from app.fpl_client import USER_AGENT, EntryPicksResponse, Pick
 from app.ingest.lineup import deadline_lineup
 from app.models import Fixture, GameweekPick, IngestionRun
@@ -256,9 +255,9 @@ async def test_the_database_itself_refuses_a_write(
     recorded_lineup: None, database_url: str
 ) -> None:
     engine = open_read_only(database_url)
-    async with open_session(engine) as session:
+    async with engine.connect() as connection:
         with pytest.raises(DBAPIError, match="read-only transaction"):
-            await session.exec(text("DELETE FROM gameweekpick"))
+            await connection.execute(text("DELETE FROM gameweekpick"))
     await engine.dispose()
 
 
