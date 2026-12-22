@@ -13,7 +13,7 @@ from ingest_rows import stored, when
 from redis.asyncio import Redis
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine
-from sqlmodel import SQLModel, col, delete, func, select
+from sqlmodel import SQLModel, col, delete, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app import __main__ as cli
@@ -384,11 +384,19 @@ async def test_a_complete_run_without_the_earlier_squad_is_made_good(
         )
     )
     await db.commit()
+    # What is stored of the Free Hit gameweek is not FPL's any more, so a rewrite would show.
+    await db.exec(update(ManagerGameweek).where(col(ManagerGameweek.gameweek) == G).values(bank=7))
+    await db.exec(update(GameweekPick).where(col(GameweekPick.gameweek) == G).values(multiplier=3))
+    await db.commit()
+    played = await picks_of(db, G)
     fpl.requests.clear()
-    fpl.queue = after_free_hit(ok(SUBSTITUTED))
-    assert (await refresh()).status == RunStatus.complete
-    assert fpl.paths == [*FIRST_RUN, BEFORE]
+    fpl.queue = [ok(SUBSTITUTED)]
+    run = await refresh()
+    assert (run.status, run.request_count, run.gameweek) == (RunStatus.complete, 1, G)
+    assert fpl.paths == [BEFORE]
     assert await picks_of(db, G - 1) == whole
+    assert await picks_of(db, G) == played
+    assert (await db.get_one(ManagerGameweek, (ME, G), populate_existing=True)).bank == 7
 
 
 @pytest.mark.parametrize(

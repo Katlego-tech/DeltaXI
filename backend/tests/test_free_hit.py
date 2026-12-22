@@ -101,6 +101,25 @@ async def test_a_player_when_the_first_gameweek_of_the_entry_is_not_known(
     assert_error(response, 503, "data_not_ready", what=f"squad held after gameweek {G}")
 
 
+async def test_an_earlier_report_without_the_field_is_about_the_squad_it_was_built_from(
+    served: None, session: Session
+) -> None:
+    """Constructed: this report as if it were the one on the gameweek before, in the old shape."""
+    [report] = session.exec(select(Report))
+    facts = {k: v for k, v in report.facts.items() if k != "squad_from_gameweek"}
+    facts |= {"gameweek": GW - 1, "squad_as_of_gameweek": G - 1}
+    row = report.model_dump(exclude={"id"})
+    row |= {"gameweek": GW - 1, "squad_as_of_gameweek": G - 1, "facts": facts}
+    session.add(Report(**row))
+    session.commit()
+    response = await get(f"/report?gw={GW - 1}")
+    assert response.status_code == 200, response.text
+    found = response.json()
+    assert (found["squad_as_of_gameweek"], found["squad_from_gameweek"]) == (G - 1, G - 1)
+    assert found["facts"]["squad_from_gameweek"] == G - 1
+    assert found["facts"]["players"] == report.facts["players"]
+
+
 async def test_a_report_stored_before_the_field_existed_waits_for_the_next_facts_step(
     served: None, session: Session, db: AsyncSession, now: datetime
 ) -> None:

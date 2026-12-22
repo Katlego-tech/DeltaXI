@@ -18,3 +18,9 @@ export const GIVEN_BACK =
 export const LEAGUE_NOTE =
   "Your squad here is your GW12 Free Hit squad. FPL has since given back your earlier squad; " +
   "the report and the strategies use that one.";
+
+/** What a backend from before the field existed sends. */
+export function withoutSquadFrom<Body extends object>(body: Body): Body {
+  const text = JSON.stringify(body, (key, value: unknown) => (key === "squad_from_gameweek" ? undefined : value));
+  return JSON.parse(text) as Body;
+}

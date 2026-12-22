@@ -878,6 +878,34 @@ def test_r9_a_free_hit_is_backed_by_the_two_gameweeks_that_differ() -> None:
     assert check(other, AFTER_FREE_HIT) == [("R9", "wildcard")]
 
 
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("You played Free Hit in GW12, so this is your GW11 squad.", []),
+        ("In GW12 you played Free Hit, so this is your GW11 squad.", []),
+        ("Your GW11 squad is back after your Free Hit in GW12.", []),
+        ("Use your Free Hit in GW13.", [("R9", "free hit")]),
+        ("You played Free Hit in GW12, so for GW13 this is your GW11 squad.", [("R9", "free hit")]),
+        ("You played Free Hit in GW11, so this is your GW12 squad.", [("R9", "free hit")]),
+        ("After Free Hit this is your GW11 squad.", [("R9", "free hit")]),
+    ],
+)
+def test_r9_a_free_hit_is_only_the_one_of_the_last_gameweek(
+    text: str, found: list[tuple[str, str]]
+) -> None:
+    """GW13 is the payload's own gameweek, so R7 lets every sentence name it."""
+    assert check(specific(text, AS_OF, FROM), AFTER_FREE_HIT) == found
+
+
+def test_r9_a_free_hit_needs_the_two_pointers_themselves() -> None:
+    text = "You played Free Hit in GW12, so this is your GW11 squad."
+    payload = edited(AFTER_FREE_HIT, "/squad/squad_as_of_gameweek", 12)
+    payload = edited(payload, "/squad/squad_from_gameweek", 11)
+    assert check(
+        specific(text, "/squad/squad_as_of_gameweek", "/squad/squad_from_gameweek"), payload
+    ) == [("R9", "free hit")]
+
+
 # --------------------------------------------------------------------------- R8
 
 
