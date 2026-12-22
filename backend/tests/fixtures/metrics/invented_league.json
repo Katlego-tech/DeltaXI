@@ -1,0 +1,85 @@
+{
+  "_comment": "INVENTED league and players, not real FPL data. T032 fixture.",
+  "league_id": 900,
+  "gameweek": 12,
+  "me": 101,
+  "expected_entry_ids": [101, 102, 103, 104],
+  "active_chip": {"101": null, "102": null, "103": "3xc", "104": "bboost"},
+  "picks": {
+    "101": [[9001,1],[9002,1],[9003,1],[9004,1],[9005,1],[9006,1],[9007,1],[9008,2],[9009,1],[9010,1],[9011,1],[9012,0],[9013,0],[9014,0],[9015,0]],
+    "102": [[9001,1],[9002,1],[9003,1],[9016,2],[9005,1],[9006,1],[9007,1],[9008,1],[9012,1],[9010,1],[9011,1],[9013,0],[9017,0],[9019,0],[9004,0]],
+    "103": [[9001,1],[9002,1],[9003,1],[9017,1],[9005,1],[9006,1],[9007,1],[9008,3],[9018,1],[9010,1],[9011,1],[9012,0],[9020,0],[9014,0],[9019,0]],
+    "104": [[9001,1],[9002,1],[9016,1],[9017,1],[9005,1],[9006,1],[9018,1],[9008,1],[9020,1],[9010,2],[9011,1],[9012,1],[9019,1],[9003,1],[9021,1]]
+  },
+  "standings": [
+    {"manager_id": 102, "rank": 1, "total": 702},
+    {"manager_id": 103, "rank": 2, "total": 698},
+    {"manager_id": 101, "rank": 3, "total": 690},
+    {"manager_id": 104, "rank": 4, "total": 650}
+  ],
+  "expected": {
+    "status": "complete", "n_entries": 4, "expected_entries": 4, "missing_entry_ids": [],
+    "assets": [
+      {"element_id": 9008, "owners_count": 4, "ml_own_pct": "100.00", "sum_multiplier": 7, "ml_eo_pct": "175.00", "my_multiplier": 2, "net_exposure_pp": "25.00"},
+      {"element_id": 9010, "owners_count": 4, "ml_own_pct": "100.00", "sum_multiplier": 5, "ml_eo_pct": "125.00", "my_multiplier": 1, "net_exposure_pp": "-25.00"},
+      {"element_id": 9001, "owners_count": 4, "ml_own_pct": "100.00", "sum_multiplier": 4, "ml_eo_pct": "100.00", "my_multiplier": 1, "net_exposure_pp": "0.00"},
+      {"element_id": 9002, "owners_count": 4, "ml_own_pct": "100.00", "sum_multiplier": 4, "ml_eo_pct": "100.00", "my_multiplier": 1, "net_exposure_pp": "0.00"},
+      {"element_id": 9003, "owners_count": 4, "ml_own_pct": "100.00", "sum_multiplier": 4, "ml_eo_pct": "100.00", "my_multiplier": 1, "net_exposure_pp": "0.00"},
+      {"element_id": 9005, "owners_count": 4, "ml_own_pct": "100.00", "sum_multiplier": 4, "ml_eo_pct": "100.00", "my_multiplier": 1, "net_exposure_pp": "0.00"},
+      {"element_id": 9006, "owners_count": 4, "ml_own_pct": "100.00", "sum_multiplier": 4, "ml_eo_pct": "100.00", "my_multiplier": 1, "net_exposure_pp": "0.00"},
+      {"element_id": 9011, "owners_count": 4, "ml_own_pct": "100.00", "sum_multiplier": 4, "ml_eo_pct": "100.00", "my_multiplier": 1, "net_exposure_pp": "0.00"},
+      {"element_id": 9007, "owners_count": 3, "ml_own_pct": "75.00", "sum_multiplier": 3, "ml_eo_pct": "75.00", "my_multiplier": 1, "net_exposure_pp": "25.00"},
+      {"element_id": 9016, "owners_count": 2, "ml_own_pct": "50.00", "sum_multiplier": 3, "ml_eo_pct": "75.00", "my_multiplier": 0, "net_exposure_pp": "-75.00"},
+      {"element_id": 9012, "owners_count": 4, "ml_own_pct": "50.00", "sum_multiplier": 2, "ml_eo_pct": "50.00", "my_multiplier": 0, "net_exposure_pp": "-50.00"},
+      {"element_id": 9017, "owners_count": 3, "ml_own_pct": "50.00", "sum_multiplier": 2, "ml_eo_pct": "50.00", "my_multiplier": 0, "net_exposure_pp": "-50.00"},
+      {"element_id": 9018, "owners_count": 2, "ml_own_pct": "50.00", "sum_multiplier": 2, "ml_eo_pct": "50.00", "my_multiplier": 0, "net_exposure_pp": "-50.00"},
+      {"element_id": 9004, "owners_count": 2, "ml_own_pct": "25.00", "sum_multiplier": 1, "ml_eo_pct": "25.00", "my_multiplier": 1, "net_exposure_pp": "75.00"},
+      {"element_id": 9009, "owners_count": 1, "ml_own_pct": "25.00", "sum_multiplier": 1, "ml_eo_pct": "25.00", "my_multiplier": 1, "net_exposure_pp": "75.00"},
+      {"element_id": 9019, "owners_count": 3, "ml_own_pct": "25.00", "sum_multiplier": 1, "ml_eo_pct": "25.00", "my_multiplier": 0, "net_exposure_pp": "-25.00"},
+      {"element_id": 9020, "owners_count": 2, "ml_own_pct": "25.00", "sum_multiplier": 1, "ml_eo_pct": "25.00", "my_multiplier": 0, "net_exposure_pp": "-25.00"},
+      {"element_id": 9021, "owners_count": 1, "ml_own_pct": "25.00", "sum_multiplier": 1, "ml_eo_pct": "25.00", "my_multiplier": 0, "net_exposure_pp": "-25.00"},
+      {"element_id": 9013, "owners_count": 2, "ml_own_pct": "0.00", "sum_multiplier": 0, "ml_eo_pct": "0.00", "my_multiplier": 0, "net_exposure_pp": "0.00"},
+      {"element_id": 9014, "owners_count": 2, "ml_own_pct": "0.00", "sum_multiplier": 0, "ml_eo_pct": "0.00", "my_multiplier": 0, "net_exposure_pp": "0.00"},
+      {"element_id": 9015, "owners_count": 1, "ml_own_pct": "0.00", "sum_multiplier": 0, "ml_eo_pct": "0.00", "my_multiplier": 0, "net_exposure_pp": "0.00"}
+    ],
+    "rank_threat_element_ids": [9016, 9012, 9017, 9018, 9010, 9019, 9020, 9021],
+    "comparison_main": {"rival_manager_id": 102, "compared_against": "leader", "rows": [
+      {"element_id": 9016, "my_multiplier": 0, "rival_multiplier": 2, "delta": -2},
+      {"element_id": 9004, "my_multiplier": 1, "rival_multiplier": 0, "delta": 1},
+      {"element_id": 9008, "my_multiplier": 2, "rival_multiplier": 1, "delta": 1},
+      {"element_id": 9009, "my_multiplier": 1, "rival_multiplier": 0, "delta": 1},
+      {"element_id": 9012, "my_multiplier": 0, "rival_multiplier": 1, "delta": -1}
+    ]}
+  },
+  "variant_i_am_leader": {
+    "standings": [
+      {"manager_id": 101, "rank": 1, "total": 710},
+      {"manager_id": 103, "rank": 2, "total": 702},
+      {"manager_id": 102, "rank": 3, "total": 698},
+      {"manager_id": 104, "rank": 4, "total": 650}
+    ],
+    "expected": {"rival_manager_id": 103, "compared_against": "second", "rows": [
+      {"element_id": 9004, "my_multiplier": 1, "rival_multiplier": 0, "delta": 1},
+      {"element_id": 9008, "my_multiplier": 2, "rival_multiplier": 3, "delta": -1},
+      {"element_id": 9009, "my_multiplier": 1, "rival_multiplier": 0, "delta": 1},
+      {"element_id": 9017, "my_multiplier": 0, "rival_multiplier": 1, "delta": -1},
+      {"element_id": 9018, "my_multiplier": 0, "rival_multiplier": 1, "delta": -1}
+    ]}
+  },
+  "variant_partial": {
+    "expected_entry_ids": [101, 102, 103, 104, 105],
+    "expected": {"status": "partial", "n_entries": 4, "expected_entries": 5, "missing_entry_ids": [105]},
+    "assets_same_as": "expected.assets"
+  },
+  "leader_rule_cases": [
+    {"name": "rank tie, higher total wins", "me": 101,
+     "standings": [{"manager_id": 101, "rank": 3, "total": 690}, {"manager_id": 102, "rank": 1, "total": 702}, {"manager_id": 103, "rank": 1, "total": 705}, {"manager_id": 104, "rank": 4, "total": 650}],
+     "expected": {"rival_manager_id": 103, "compared_against": "leader"}},
+    {"name": "rank and total tie, lower manager id wins", "me": 101,
+     "standings": [{"manager_id": 101, "rank": 3, "total": 690}, {"manager_id": 102, "rank": 1, "total": 702}, {"manager_id": 105, "rank": 1, "total": 702}, {"manager_id": 104, "rank": 4, "total": 650}],
+     "expected": {"rival_manager_id": 102, "compared_against": "leader"}},
+    {"name": "I am tied at the top with the lower id, so I lead", "me": 101,
+     "standings": [{"manager_id": 101, "rank": 1, "total": 702}, {"manager_id": 102, "rank": 1, "total": 702}, {"manager_id": 103, "rank": 2, "total": 698}],
+     "expected": {"rival_manager_id": 102, "compared_against": "second"}}
+  ]
+}
