@@ -13,20 +13,18 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.freshness import read_ingested_leagues
 from app.metrics import MissingPicksError, NoPicksError, leader_comparison, league_metrics
 from app.models import (
     ChipPlay,
     ChipWindow,
     Fixture,
-    IngestionRun,
     LeagueEligibility,
     LeagueEntry,
     MiniLeague,
     NarrativeStatus,
     Player,
     PlayerGameweekSnapshot,
-    RunKind,
-    RunStatus,
     StrategyResult,
     Team,
 )
@@ -104,7 +102,7 @@ async def _read_leagues(
 ) -> list[LeagueContext]:
     """The eligible leagues ingested for `gameweek`, without those that have no usable picks."""
     contexts = []
-    for league in await read_ingested_leagues(session, gameweek):
+    for league in await read_eligible_leagues(session, gameweek):
         try:
             contexts.append(await _league_context(session, league, manager_id, gameweek))
         except (NoPicksError, MissingPicksError, ValueError) as error:
@@ -112,13 +110,9 @@ async def _read_leagues(
     return contexts
 
 
-async def read_ingested_leagues(session: AsyncSession, gameweek: int) -> Sequence[MiniLeague]:
-    """The eligible leagues with a run for `gameweek` that stored data, by id."""
-    ingested = select(IngestionRun.target_id).where(
-        IngestionRun.kind == RunKind.league,
-        IngestionRun.gameweek == gameweek,
-        col(IngestionRun.status).in_((RunStatus.complete, RunStatus.partial)),
-    )
+async def read_eligible_leagues(session: AsyncSession, gameweek: int) -> Sequence[MiniLeague]:
+    """The eligible leagues that have been ingested for `gameweek`, by id."""
+    ingested = await read_ingested_leagues(session, gameweek)
     leagues = await session.exec(
         select(MiniLeague)
         .where(

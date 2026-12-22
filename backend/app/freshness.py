@@ -18,6 +18,10 @@ from app.schemas import PartialInfo, PartialLeague, StaleInfo, StaleReason, Stat
 REFRESH_OVERDUE_AFTER = timedelta(hours=24)
 
 
+# A partial league run stored the standings and some picks, so its league can be analysed.
+INGESTED = [RunStatus.complete, RunStatus.partial]
+
+
 class UpstreamState(Protocol):
     """The part of the FPL client the API reads."""
 
@@ -88,11 +92,23 @@ async def read_entry_history(
 async def read_league_history(session: AsyncSession, league_id: int, gameweek: int) -> RunHistory:
     return await _read_history(
         session,
-        [RunStatus.complete, RunStatus.partial],
+        INGESTED,
         col(IngestionRun.kind) == RunKind.league,
         col(IngestionRun.target_id) == league_id,
         col(IngestionRun.gameweek) == gameweek,
     )
+
+
+async def read_ingested_leagues(session: AsyncSession, gameweek: int) -> set[int | None]:
+    """The leagues with a complete or partial run for `gameweek`."""
+    leagues = await session.exec(
+        select(IngestionRun.target_id).where(
+            IngestionRun.kind == RunKind.league,
+            IngestionRun.gameweek == gameweek,
+            col(IngestionRun.status).in_(INGESTED),
+        )
+    )
+    return set(leagues)
 
 
 def compute_stale(

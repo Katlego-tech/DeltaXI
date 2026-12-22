@@ -45,7 +45,7 @@ from app.strategies.chips import ChipsFacts
 from app.strategies.differentials import DifferentialsFacts
 from app.strategies.fixture_swings import FixtureSwingsFacts
 from app.strategies.minileague import MiniLeagueFacts
-from app.strategies.store import ServedResult, read_ingested_leagues, read_results
+from app.strategies.store import ServedResult, read_eligible_leagues, read_results
 from app.strategies.template import TemplateFacts
 
 router = APIRouter()
@@ -239,7 +239,7 @@ async def list_strategies(request: Request, upstream_down: UpstreamDownDep) -> S
     size_cap: int = request.app.state.settings.league_size_cap
     async with open_session(request.app.state.engine) as session:
         squad = await read_last_squad(session, now)
-        leagues = await read_ingested_leagues(session, squad.gameweek)
+        leagues = await read_eligible_leagues(session, squad.gameweek)
         board = await _read_board(
             session, request, squad, leagues, now, upstream_down=upstream_down
         )
@@ -253,7 +253,7 @@ async def list_strategies(request: Request, upstream_down: UpstreamDownDep) -> S
             partial=partial,
             stale=stale,
             squad_as_of_gameweek=squad.gameweek,
-            leagues=await read_leagues_summary(session, squad.manager_id, squad.gameweek, size_cap),
+            leagues=await read_leagues_summary(session, squad.gameweek, size_cap),
             strategies=items,
         )
 
@@ -321,7 +321,7 @@ async def get_strategy_detail(
     async with open_session(state.engine) as session:
         squad = await read_last_squad(session, now)
         gameweek = squad.next_gameweek
-        ingested = await read_ingested_leagues(session, squad.gameweek)
+        ingested = await read_eligible_leagues(session, squad.gameweek)
         league = None
         if needs_league:
             league = await _requested_league(session, league_id, ingested, squad, size_cap)
@@ -335,9 +335,7 @@ async def get_strategy_detail(
         status, partial, stale = await board.freshness.of([result])
         summary = None
         if needs_league:
-            summary = await read_leagues_summary(
-                session, squad.manager_id, squad.gameweek, size_cap
-            )
+            summary = await read_leagues_summary(session, squad.gameweek, size_cap)
         block = await explanation_block(
             session, row, board.squad_facts, state.narrator, request=narrative == "true"
         )

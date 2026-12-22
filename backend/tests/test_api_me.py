@@ -12,8 +12,8 @@ import pytest
 from conftest import running
 from league_example import (
     NoFplCalls,
+    add_league_run,
     add_mini_league,
-    add_standings,
     assert_envelope,
     assert_error,
     get,
@@ -68,7 +68,7 @@ def add_leagues(session: Session) -> None:
     for league in session.exec(select(MiniLeague)):
         league.name = NAMES[league.id]
     session.commit()
-    add_standings(session, [{"manager_id": ME, "rank": 1, "total": 640}])
+    add_league_run(session)
 
 
 @pytest.fixture
@@ -164,19 +164,47 @@ async def test_chips(squad: Session, now: datetime) -> None:
     ]
 
 
+async def test_the_rows_of_another_manager_are_left_out(squad: Session, now: datetime) -> None:
+    before = await me()
+    squad.add(Manager(id=2, entry_name="Rival", player_name="R", is_me=False, updated_at=now))
+    squad.commit()
+    squad.add(
+        GameweekPick(
+            manager_id=2,
+            gameweek=G,
+            element_id=411,
+            position=1,
+            multiplier=3,
+            is_captain=True,
+            is_vice_captain=False,
+        )
+    )
+    squad.add(ChipPlay(manager_id=2, name=ChipName.wildcard, gameweek=4, played_at=now))
+    squad.commit()
+    after = await me()
+    for name in ("picks", "chips_played", "chips_available"):
+        assert after[name] == before[name]
+
+
 async def test_leagues_are_ordered_and_counted(squad: Session) -> None:
     add_mini_league(squad, 800, size=100)  # eligible, no data yet
     add_mini_league(squad, 9150, size=101, eligibility=LeagueEligibility.skipped_size)
-    add_standings(squad, [{"manager_id": ME, "rank": 1, "total": 1}], league_id=800, gameweek=11)
+    add_league_run(squad, RunStatus.complete, league_id=800, gameweek=G - 1)
+    add_league_run(squad, RunStatus.running, league_id=800)
+    add_league_run(squad, RunStatus.failed, league_id=800)
+    add_mini_league(squad, 850, size=10)
+    add_league_run(squad, RunStatus.partial, league_id=850)
+    add_league_run(squad, RunStatus.complete, league_id=9200)  # it grew past the cap since
     leagues = (await me())["leagues"]
     assert [(league["league_id"], league["analysed"]) for league in leagues["leagues"]] == [
         (800, False),
+        (850, True),
         (900, True),
         (9150, False),
         (9200, False),
         (9100, False),
     ]
-    assert leagues["eligible_count"] == 2
+    assert leagues["eligible_count"] == 3
     assert (leagues["skipped_size_count"], leagues["skipped_public_count"]) == (2, 1)
 
 

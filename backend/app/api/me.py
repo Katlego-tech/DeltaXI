@@ -17,6 +17,7 @@ from app.freshness import (
     UpstreamDownDep,
     compute_stale,
     read_entry_history,
+    read_ingested_leagues,
     read_run_history,
     status_of,
 )
@@ -28,7 +29,6 @@ from app.models import (
     Gameweek,
     GameweekPick,
     LeagueEligibility,
-    LeagueEntry,
     Manager,
     ManagerGameweek,
     MiniLeague,
@@ -138,7 +138,7 @@ async def get_me(request: Request, upstream_down: UpstreamDownDep) -> MeResponse
                 for play in chips_played
             ],
             leagues=await read_leagues_summary(
-                session, me.id, squad_gameweek, request.app.state.settings.league_size_cap
+                session, squad_gameweek, request.app.state.settings.league_size_cap
             ),
         )
 
@@ -212,20 +212,11 @@ async def _read_squad(session: AsyncSession, me: int, gameweek: int) -> list[Squ
 
 
 async def read_leagues_summary(
-    session: AsyncSession, me: int, gameweek: int, size_cap: int
+    session: AsyncSession, gameweek: int, size_cap: int
 ) -> LeaguesSummary:
-    """Every stored league. One is analysed when its standings of `gameweek` list me.
-
-    My own picks of that gameweek are stored, so its metrics can then be computed.
-    """
+    """Every stored league, and whether it has been ingested for `gameweek`."""
     leagues = (await session.exec(select(MiniLeague))).all()
-    ingested = set(
-        await session.exec(
-            select(LeagueEntry.league_id).where(
-                LeagueEntry.manager_id == me, LeagueEntry.gameweek == gameweek
-            )
-        )
-    )
+    ingested = await read_ingested_leagues(session, gameweek)
     counts = Counter(league.eligibility for league in leagues)
     return LeaguesSummary(
         size_cap=size_cap,
