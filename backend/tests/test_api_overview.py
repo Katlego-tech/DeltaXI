@@ -312,8 +312,18 @@ async def test_i_am_not_in_the_standings_yet(
     environment: pytest.MonkeyPatch, session: Session
 ) -> None:
     store_example(session, standings=[r for r in LEAGUE["standings"] if r["manager_id"] != ME])
-    response = await get(OVERVIEW)
-    assert response.json()["error"]["code"] == "my_picks_missing"
+    message = assert_error(
+        await get(OVERVIEW),
+        404,
+        "my_picks_missing",
+        league_id=LEAGUE_ID,
+        gameweek=GAMEWEEK,
+        manager_id=ME,
+    )
+    assert message == (
+        "your standing or your picks are not stored for league 900 gameweek 12, "
+        "so nothing can be compared with your squad"
+    )
 
 
 @pytest.mark.parametrize("endpoint", ["overview", "differentials"])
@@ -386,10 +396,30 @@ async def test_a_league_without_usable_picks_gets_no_snapshot(
     assert await redis.keys("metrics:*") == []
 
 
+async def test_a_failed_write_removes_the_old_snapshot(
+    session: Session, reader: AsyncSession, redis: Redis, caplog: pytest.LogCaptureFixture
+) -> None:
+    class RefusesWrites(Redis):
+        async def set(self, *args: Any, **kwargs: Any) -> Any:
+            raise ConnectionError("write refused")
+
+    store_example(session)
+    await rebuild(reader, redis, [])
+    refuses_writes = RefusesWrites(connection_pool=redis.connection_pool)
+
+    await rebuild(reader, refuses_writes, [])
+
+    assert await redis.exists(KEY) == 0
+    assert f"cannot write {KEY}" in caplog.text
+    assert f"removed the outdated {KEY}" in caplog.text
+
+
 async def test_a_redis_failure_does_not_stop_the_rebuild(
-    session: Session, reader: AsyncSession
+    session: Session, reader: AsyncSession, caplog: pytest.LogCaptureFixture
 ) -> None:
     store_example(session)
     refused = Redis.from_url(REFUSED_REDIS)
     await rebuild(reader, refused, [102])
     await refused.aclose()
+    assert f"cannot write {KEY}" in caplog.text
+    assert f"cannot remove {KEY}" in caplog.text

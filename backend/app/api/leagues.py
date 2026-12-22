@@ -38,7 +38,7 @@ from app.models import (
     Team,
 )
 from app.schemas import Envelope, LeagueRef, PositionName, UtcDateTime
-from app.snapshots import compute_metrics, read_league_picks, read_my_id, read_snapshot
+from app.snapshots import compute_metrics, read_my_id, read_picks, read_snapshot
 
 router = APIRouter()
 
@@ -145,8 +145,8 @@ def _my_picks_missing(league_id: int, gameweek: int, me: int) -> ApiError:
     return ApiError(
         "my_picks_missing",
         404,
-        f"your picks for gameweek {gameweek} are not stored, so league {league_id} "
-        "cannot be compared with your squad",
+        f"your standing or your picks are not stored for league {league_id} gameweek {gameweek}, "
+        "so nothing can be compared with your squad",
         {"league_id": league_id, "gameweek": gameweek, "manager_id": me},
     )
 
@@ -248,6 +248,15 @@ async def _read_entries(
     }
 
 
+async def _has_picks(session: AsyncSession, gameweek: int, manager_ids: Iterable[int]) -> bool:
+    any_pick = (
+        select(GameweekPick.manager_id)
+        .where(GameweekPick.gameweek == gameweek, col(GameweekPick.manager_id).in_(manager_ids))
+        .limit(1)
+    )
+    return (await session.exec(any_pick)).first() is not None
+
+
 @router.get("/leagues/{id}/differentials")
 async def get_differentials(
     request: Request,
@@ -260,14 +269,13 @@ async def get_differentials(
     async with open_session(state.engine) as session:
         league = await _read_analysed_league(session, league_id, state.settings.league_size_cap)
         gameweek = gw or await current_gameweek(session, now)
-        picks = await read_league_picks(session, league_id, gameweek)
+        entries = await _read_entries(session, league_id, gameweek)
         history = await read_league_history(session, league_id, gameweek)
         run = history.last_complete or history.newest
-        if not picks or run is None:
+        if run is None or not await _has_picks(session, gameweek, entries):
             raise _no_league_data(league_id, gameweek)
 
         me = await read_my_id(session)
-        entries = await _read_entries(session, league_id, gameweek)
         if me not in entries:
             raise _my_picks_missing(league_id, gameweek, me)
         if len(entries) == 1:
@@ -281,12 +289,13 @@ async def get_differentials(
             LeagueEntryRow(manager_id=entry.manager_id, rank=entry.rank, total=entry.total)
             for entry in entries.values()
         ]
+        rival, compared_against = pick_comparison_target(standings, me)
+        picks = await read_picks(session, gameweek, [me, rival])
         try:
             comparison = leader_comparison(picks, standings, me)
         except MissingPicksError as error:
             if error.manager_id == me:
                 raise _my_picks_missing(league_id, gameweek, me) from error
-            rival, compared_against = pick_comparison_target(standings, me)
             place = "the league leader" if compared_against == "leader" else "second place"
             raise ApiError(
                 "comparison_target_missing_picks",
@@ -309,7 +318,7 @@ async def get_differentials(
         # While the first run is still going there is no finish time, so its start is used.
         standings_as_of=run.finished_at or run.started_at,
         status=status_of(stale, None),
-        partial=None,  # only two squads are read, and a missing one is an error above
+        partial=None,  # only my squad and the rival's are read; a missing one is an error above
         stale=stale,
         league=league,
         rival_manager_id=comparison.rival_manager_id,
