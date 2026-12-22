@@ -1,9 +1,10 @@
 """The life of an `IngestionRun`. No other module may change a run's `status`."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Collection, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -17,6 +18,7 @@ TRANSITIONS = {
     RunStatus.pending: {RunStatus.running, RunStatus.failed},
     RunStatus.running: {RunStatus.complete, RunStatus.partial, RunStatus.failed},
 }
+INTERRUPTED = "interrupted"
 CREATE_RUN_LOCK = 1  # the key of a PostgreSQL advisory lock; nothing else uses one
 
 
@@ -48,10 +50,12 @@ async def create_run(
     target_id: int | None,
     gameweek: int | None,
     now: datetime,
+    created: set[UUID] | None = None,
 ) -> IngestionRun:
     """Commit a pending run. Raises `RunInProgress` while another one for the same work is active.
 
-    The lock makes the check and the insert one step, whichever process asks.
+    The lock makes the check and the insert one step, whichever process asks. The id is added to
+    `created`, also when it stays unknown whether the commit arrived.
     """
     await session.exec(select(func.pg_advisory_xact_lock(CREATE_RUN_LOCK)))
     found = await session.exec(
@@ -74,6 +78,8 @@ async def create_run(
         status=RunStatus.pending,
         started_at=now,
     )
+    if created is not None:
+        created.add(run.id)
     session.add(run)
     await session.commit()
     return run
@@ -136,10 +142,27 @@ async def execute_run(
     return run
 
 
+async def fail_interrupted_runs(
+    session: AsyncSession, *, now: datetime, only: Collection[UUID] | None = None
+) -> None:
+    """End, and commit, the runs that nobody will end any more, so that new ones can start.
+
+    Those are all the open ones when a process has just started, and later `only` its own.
+    """
+    left = select(IngestionRun).where(col(IngestionRun.status).in_(ACTIVE))
+    error = "interrupted by restart"
+    if only is not None:
+        left = left.where(col(IngestionRun.id).in_(only))
+        error = INTERRUPTED
+    for run in (await session.exec(left)).all():
+        await move_run(session, run, RunStatus.failed, now=now, error=error)
+    await session.commit()
+
+
 def _error_text(error: BaseException) -> str:
     if isinstance(error, FplError | RunFailed):
         return str(error)
     if isinstance(error, asyncio.CancelledError | KeyboardInterrupt | SystemExit):
-        return "interrupted"
+        return INTERRUPTED
     # The text of an unexpected error can quote stored rows, so only its kind is kept.
     return f"unexpected {type(error).__name__}"

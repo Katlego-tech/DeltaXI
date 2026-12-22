@@ -1,4 +1,7 @@
-"""The commands: `uv run python -m app refresh-reference`, `refresh-entry` or `ingest-leagues`."""
+"""The commands: `uv run python -m app refresh-reference`, `refresh-entry` or `ingest-leagues`.
+
+Each also builds the report and the strategies from what is then stored, as the scheduler does.
+"""
 
 import argparse
 import asyncio
@@ -6,6 +9,7 @@ import sys
 from collections.abc import Sequence
 
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -14,6 +18,8 @@ from app.config import Settings
 from app.db import create_engine, open_session
 from app.errors import DATABASE_UNREACHABLE
 from app.fpl_client import FplClient, FplError
+from app.freshness import INGESTED
+from app.gameweeks import current_gameweek
 from app.ingest import GameweekNotLive, RunInProgress, StandingsNotStored
 from app.ingest.entry import refresh_entry
 from app.ingest.leagues import (
@@ -26,6 +32,9 @@ from app.ingest.leagues import (
 from app.ingest.reference import current_event, refresh_reference
 from app.ingest.runs import utc_now
 from app.models import IngestionRun, Manager, RunKind, RunStatus
+from app.report.facts import LAST_GAMEWEEK, IncompleteData, NoSquadYet
+from app.scheduler import build_facts
+from app.strategies import Thresholds
 
 type Outcome = tuple[list[IngestionRun], list[StandingsNotStored]]  # the runs, and refusals
 
@@ -35,7 +44,10 @@ class CannotRun(Exception):
 
 
 async def run_command(argv: Sequence[str] | None = None) -> int:
-    """Run one command and return its exit code: 0 only when all its runs are complete."""
+    """Run one command and return its exit code.
+
+    0 only when all its runs are complete and no stored data is missing for the report.
+    """
     parser = argparse.ArgumentParser(prog="python -m app", description="DeltaXI commands.")
     commands = parser.add_subparsers(dest="command", required=True)
     reference = commands.add_parser(
@@ -62,6 +74,13 @@ async def run_command(argv: Sequence[str] | None = None) -> int:
     try:
         async with Redis.from_url(settings.redis_url) as redis, open_session(engine) as session:
             runs, refused = await _run(arguments, settings, redis, session)
+        for run in runs:
+            _print_run(run)
+        for refusal in refused:
+            print(refusal, file=sys.stderr)
+        # A partial league run has stored something new too.
+        stored = any(run.status in INGESTED for run in runs)
+        facts_missing = stored and not await _build_facts(settings, engine)
     except RunInProgress as error:
         print(f"{error}. If nothing else is running, that process was killed.", file=sys.stderr)
         return 1
@@ -75,12 +94,30 @@ async def run_command(argv: Sequence[str] | None = None) -> int:
     finally:
         await engine.dispose()
 
-    for run in runs:
-        _print_run(run)
-    for refusal in refused:
-        print(refusal, file=sys.stderr)
     complete = all(run.status == RunStatus.complete for run in runs)
-    return 0 if complete and not refused else 1
+    return 0 if complete and not refused and not facts_missing else 1
+
+
+async def _build_facts(settings: Settings, engine: AsyncEngine) -> bool:
+    """Returns False when stored data is missing. Having no squad yet is not a failure."""
+    me, now = settings.entry_id, utc_now()
+    if me is None:
+        print("no report: set DELTAXI_ENTRY_ID to your FPL entry id", file=sys.stderr)
+        return True
+    async with open_session(engine) as session:
+        gameweek = await current_gameweek(session, now)
+        if not 0 < gameweek < LAST_GAMEWEEK:  # there is no squad yet, or no next gameweek
+            return True
+        thresholds = Thresholds.from_settings(settings)
+        try:
+            await build_facts(session, me, gameweek, thresholds, now=now)
+        except NoSquadYet as error:
+            advice = f"no report for gameweek {gameweek + 1}: {error}, run refresh-entry"
+            print(advice, file=sys.stderr)
+        except IncompleteData as error:
+            print(f"no report for gameweek {gameweek + 1}: {error}", file=sys.stderr)
+            return False
+    return True
 
 
 def _print_run(run: IngestionRun) -> None:

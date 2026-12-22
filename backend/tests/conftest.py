@@ -7,7 +7,9 @@ import subprocess
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
+from typing import Any, Self
 
 import httpx
 import pytest
@@ -21,6 +23,7 @@ from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
 
 from app import __main__ as cli
+from app import main
 from app.cache import TtlCache
 from app.db import create_engine as create_async_engine
 from app.db import open_session
@@ -121,12 +124,16 @@ def session(engine: Engine) -> Iterator[Session]:
 def environment(
     monkeypatch: pytest.MonkeyPatch, engine: Engine, database_url: str, redis_url: str
 ) -> pytest.MonkeyPatch:
-    """Environment variables for a healthy app without a Claude key. Tests override from here."""
+    """Environment variables for a healthy app without a Claude key. Tests override from here.
+
+    The scheduler is off: a test that wants it turns it on.
+    """
     for name in ("DELTAXI_ENTRY_ID", "DELTAXI_LEAGUE_SIZE_CAP", "DELTAXI_CORS_ORIGIN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setenv("DELTAXI_DATABASE_URL", database_url)
     monkeypatch.setenv("DELTAXI_REDIS_URL", redis_url)
+    monkeypatch.setenv("DELTAXI_SCHEDULER_ENABLED", "false")
     return monkeypatch
 
 
@@ -182,3 +189,27 @@ def command(
     environment.setattr(cli, "utc_now", clock.utc_now)
     environment.setenv("DELTAXI_ENTRY_ID", "1")
     return cli.run_command
+
+
+class ScenarioTime(datetime):
+    """`datetime` for the API modules, on the clock of the test."""
+
+    clock: FakeClock
+
+    @classmethod
+    def now(cls, tz: Any = None) -> Self:
+        return cls.fromisoformat(cls.clock.utc_now().isoformat())
+
+
+@pytest.fixture
+async def api(
+    environment: pytest.MonkeyPatch, client: FplClient, clock: FakeClock
+) -> AsyncIterator[httpx.AsyncClient]:
+    """The app at the time of the test, sharing its FPL client."""
+    environment.setattr(ScenarioTime, "clock", clock, raising=False)
+    for module in ("health", "report", "strategies"):
+        environment.setattr(f"app.api.{module}.datetime", ScenarioTime)
+    app = main.create_app()
+    async with running(app) as http:
+        app.state.fpl_client = client
+        yield http

@@ -31,6 +31,8 @@ class Settings(BaseSettings):
 
     entry_id: int | None = Field(default=None, ge=1)
     league_size_cap: int = Field(default=100, ge=1)
+    # Refresh the data by itself, for `entry_id`, while the app runs.
+    scheduler_enabled: bool = True
     # Percentages of managers, compared with FPL's `selected_by_percent` and with ML-Own.
     template_ownership_pct: Decimal = Field(default=Decimal("25.0"), ge=0, le=100)
     differential_ownership_pct: Decimal = Field(default=Decimal("5.0"), ge=0, le=100)

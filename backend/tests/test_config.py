@@ -19,6 +19,7 @@ def test_defaults() -> None:
     assert settings.league_size_cap == 100
     assert settings.cors_origin == "http://localhost:3000"
     assert settings.anthropic_api_key is None
+    assert settings.scheduler_enabled
 
 
 def test_environment_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
