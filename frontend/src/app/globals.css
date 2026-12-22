@@ -154,10 +154,32 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  /* A fact the pressed sentence cites. A fill of its own, such as a pill's, stays. */
+  [data-cited] {
+    background: var(--mine-soft);
+    border-radius: 2px;
+    box-shadow:
+      0 0 0 3px var(--mine-soft),
+      0 0 0 4.5px var(--mine);
+  }
+  [data-cited]:not(tr) [data-cited] {
+    background: none;
+    box-shadow: none;
+  }
+  [data-fact] {
+    scroll-margin: 96px 24px;
+  }
   ::selection {
     background: var(--mine);
     color: #ffffff;
   }
+}
+
+/* A cited row keeps its place in the table: its own fill, and a line around it. */
+tr[data-cited] {
+  --row: var(--mine-soft);
+  outline: 1.5px solid var(--mine);
+  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
