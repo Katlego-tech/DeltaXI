@@ -75,10 +75,10 @@ export function StrategyScreen({ id, leagueId }: StrategyScreenProps) {
       >
         <SquadAsOf gameweek={squad_as_of_gameweek} from={squadFrom(data)} cited={["", at, "/squad"]} />
       </PageHead>
-      <VerdictLine verdict={data.verdict} />
+      <VerdictLine verdict={data.verdict} leagues={leagues} />
       <div className={SPLIT}>
         <StrategyFacts strategy={data} nameOf={(id) => leagueName(leagues, id)} />
-        <StrategyText strategy={data} paused={paused} onCheckAgain={checkAgain} />
+        <StrategyText strategy={data} leagues={leagues} paused={paused} onCheckAgain={checkAgain} />
       </div>
     </>
   );
