@@ -16,7 +16,7 @@ from app.fpl_client import (
     FplNotFound,
     TransferRecord,
 )
-from app.ingest import GameweekNotLive
+from app.ingest import UNKNOWN_ENTRY_ERROR, GameweekNotLive
 from app.ingest.leagues import store_leagues
 from app.ingest.reference import current_event
 from app.ingest.runs import RunFailed, create_run, execute_run, known_values, utc_now
@@ -58,7 +58,7 @@ async def refresh_entry(
         try:
             entry = await client.get_entry(entry_id)
         except FplNotFound as error:
-            raise RunFailed(f"FPL has no entry {entry_id}") from error
+            raise RunFailed(f"{UNKNOWN_ENTRY_ERROR} {entry_id}") from error
         history = await client.get_entry_history(entry_id)
         picks: EntryPicksResponse | None = None
         transfers: list[TransferRecord] = []

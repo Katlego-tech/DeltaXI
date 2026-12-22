@@ -40,7 +40,10 @@ async def run_command(argv: Sequence[str] | None = None) -> int:
     try:
         async with Redis.from_url(settings.redis_url) as redis, open_session(engine) as session:
             run = await _run(arguments, settings, TtlCache(redis), session)
-    except (CannotRun, FplError, GameweekNotLive, RunInProgress) as error:
+    except RunInProgress as error:
+        print(f"{error}. If nothing else is running, that process was killed.", file=sys.stderr)
+        return 1
+    except (CannotRun, FplError, GameweekNotLive) as error:
         print(error, file=sys.stderr)
         return 1
     except DATABASE_UNREACHABLE as error:

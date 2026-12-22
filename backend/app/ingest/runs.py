@@ -54,17 +54,19 @@ async def create_run(
     The lock makes the check and the insert one step, whichever process asks.
     """
     await session.exec(select(func.pg_advisory_xact_lock(CREATE_RUN_LOCK)))
-    active = await session.exec(
-        select(IngestionRun.id).where(
+    found = await session.exec(
+        select(IngestionRun).where(
             IngestionRun.kind == kind,
             col(IngestionRun.target_id).is_not_distinct_from(target_id),
             col(IngestionRun.gameweek).is_not_distinct_from(gameweek),
             col(IngestionRun.status).in_(ACTIVE),
         )
     )
-    if active.first() is not None:
+    if (active := found.first()) is not None:
+        since = active.started_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+        message = f"{kind} run {active.id} is already {active.status} since {since}"
         await session.rollback()
-        raise RunInProgress(f"{kind} run (target {target_id}, gameweek {gameweek}) in progress")
+        raise RunInProgress(message)
     run = IngestionRun(
         kind=kind,
         target_id=target_id,
