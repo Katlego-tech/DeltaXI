@@ -33,6 +33,10 @@ def slots(picks: list[Pick]) -> list[tuple[int, int, int]]:
     )
 
 
+def starting_positions(picks: list[Pick]) -> list[Position]:
+    return [POSITIONS[element] for element, slot, _ in slots(picks) if slot <= 11]
+
+
 def test_the_recordings_are_the_ones_the_design_counts() -> None:
     assert len(FINISHED) == 80
     assert len(SUBSTITUTED) == 61
@@ -43,7 +47,7 @@ def test_the_recordings_are_the_ones_the_design_counts() -> None:
 @pytest.mark.parametrize("name", FINISHED)
 def test_a_restored_lineup_is_one_a_manager_could_have_set(name: str) -> None:
     sent = FINISHED[name]
-    lineup = deadline_lineup(sent)
+    lineup = deadline_lineup(sent, POSITIONS)
     assert [pick.position for pick in sorted(lineup, key=lambda pick: pick.position)] == list(
         range(1, 16)
     )
@@ -65,10 +69,18 @@ def test_a_restored_lineup_is_one_a_manager_could_have_set(name: str) -> None:
     ]
 
 
+@pytest.mark.parametrize("name", FINISHED)
+def test_the_starters_are_in_position_order_as_fpl_sends_them(name: str) -> None:
+    sent = FINISHED[name]
+    for picks in (sent.picks, deadline_lineup(sent, POSITIONS)):
+        starters = starting_positions(picks)
+        assert starters == sorted(starters)
+
+
 @pytest.mark.parametrize("name", SUBSTITUTED)
 def test_the_replaced_starters_start_and_the_substitutes_are_benched(name: str) -> None:
     sent = SUBSTITUTED[name]
-    slot = {pick.element: pick.position for pick in deadline_lineup(sent)}
+    slot = {pick.element: pick.position for pick in deadline_lineup(sent, POSITIONS)}
     for substitution in sent.automatic_subs:
         assert slot[substitution.element_out] <= 11 < slot[substitution.element_in]
 
@@ -76,32 +88,36 @@ def test_the_replaced_starters_start_and_the_substitutes_are_benched(name: str) 
 @pytest.mark.parametrize("name", UNTOUCHED)
 def test_without_substitutions_the_lineup_is_what_fpl_sent(name: str) -> None:
     sent = UNTOUCHED[name]
-    assert deadline_lineup(sent) == sent.picks
+    assert deadline_lineup(sent, POSITIONS) == sent.picks
 
 
 def test_the_triple_captain_counts_three_times() -> None:
-    assert sum(pick.multiplier for pick in deadline_lineup(TRIPLE_CAPTAIN)) == 13
+    assert sum(pick.multiplier for pick in deadline_lineup(TRIPLE_CAPTAIN, POSITIONS)) == 13
 
 
 @pytest.mark.parametrize("name", BENCH_BOOST)
 def test_bench_boost_counts_the_whole_squad(name: str) -> None:
-    lineup = deadline_lineup(BENCH_BOOST[name])
+    lineup = deadline_lineup(BENCH_BOOST[name], POSITIONS)
     assert [pick.multiplier for pick in lineup if not pick.is_captain] == [1] * 14
 
 
 def test_two_substitutions_undone_by_hand() -> None:
-    """FPL sent 346 in slot 10 for 112 (slot 13), and 334 in slot 4 for 356 (slot 15)."""
-    assert slots(deadline_lineup(FINISHED[TWO_SUBSTITUTIONS])) == [
+    """FPL sent 346 in slot 10 for 112 (slot 13), and 334 in slot 4 for 356 (slot 15).
+
+    112 is a defender, so from slot 10 he moves behind the defenders in slots 2 to 4, and the five
+    midfielders move down one slot each.
+    """
+    assert slots(deadline_lineup(FINISHED[TWO_SUBSTITUTIONS], POSITIONS)) == [
         (1, 1, 1),
         (504, 2, 1),
         (115, 3, 1),
         (356, 4, 1),
-        (154, 5, 1),
-        (124, 6, 1),
-        (480, 7, 1),
-        (368, 8, 1),
-        (366, 9, 1),
-        (112, 10, 1),
+        (112, 5, 1),
+        (154, 6, 1),
+        (124, 7, 1),
+        (480, 8, 1),
+        (368, 9, 1),
+        (366, 10, 1),
         (411, 11, 2),
         (251, 12, 0),
         (346, 13, 0),
@@ -117,7 +133,7 @@ def test_a_captain_who_was_replaced_is_doubled_again() -> None:
         pick["is_captain"] = pick["element"] == 112
         if pick["position"] <= 11:
             pick["multiplier"] = 2 if pick["is_vice_captain"] else 1
-    lineup = deadline_lineup(EntryPicksResponse.model_validate(body))
+    lineup = deadline_lineup(EntryPicksResponse.model_validate(body), POSITIONS)
     doubled = [(pick.element, pick.position) for pick in lineup if pick.multiplier == 2]
-    assert doubled == [(112, 10)]
+    assert doubled == [(112, 5)]
     assert sum(pick.multiplier for pick in lineup) == 12

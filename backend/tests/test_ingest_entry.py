@@ -13,7 +13,7 @@ from ingest_rows import stored, when
 from redis.asyncio import Redis
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine
-from sqlmodel import SQLModel, func, select
+from sqlmodel import SQLModel, col, delete, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app import __main__ as cli
@@ -32,6 +32,8 @@ from app.models import (
     ManagerGameweek,
     ManagerTransfer,
     MiniLeague,
+    Player,
+    PlayerGameweekSnapshot,
     RunKind,
     RunStatus,
 )
@@ -231,7 +233,7 @@ async def test_the_lineup_is_stored_as_it_was_at_the_deadline(
     assert (await refresh()).status == RunStatus.complete
 
     slots = {sent["element"]: sent["position"] for sent in SUBSTITUTED["picks"]}
-    slots |= {112: 10, 346: 13, 356: 4, 334: 15}
+    slots |= {356: 4, 112: 5, 154: 6, 124: 7, 480: 8, 368: 9, 366: 10, 346: 13, 334: 15}
     picks = await stored(db, GameweekPick)
     assert {pick.element_id: pick.position for pick in picks} == slots
     assert {pick.element_id: pick.multiplier for pick in picks} == {
@@ -241,8 +243,23 @@ async def test_the_lineup_is_stored_as_it_was_at_the_deadline(
     assert [pick.element_id for pick in picks if pick.is_vice_captain] == [480]
 
     facts = await build_squad_facts(db, ME, G + 1, tough_run_fdr=Decimal("3.5"))
-    assert (facts.players["112"].squad_slot, facts.players["112"].multiplier) == (10, 1)
+    assert (facts.players["112"].squad_slot, facts.players["112"].multiplier) == (5, 1)
     assert (facts.players["346"].squad_slot, facts.players["346"].multiplier) == (13, 0)
+
+
+async def test_a_replaced_starter_who_is_not_stored_fails_the_run(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    await db.exec(
+        delete(PlayerGameweekSnapshot).where(col(PlayerGameweekSnapshot.player_id) == 356)
+    )
+    await db.exec(delete(Player).where(col(Player.id) == 356))
+    await db.commit()
+    fpl.queue = [ok(ENTRY), ok(HISTORY), finished()]
+    run = await refresh()
+    assert run.status == RunStatus.failed
+    assert run.error == "players [356] are not stored: run refresh-reference first"
+    assert await counts(db) == NOTHING
 
 
 def with_flags(flag: str, *elements: int) -> dict[str, Any]:
