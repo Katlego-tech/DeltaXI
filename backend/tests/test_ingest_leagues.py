@@ -20,6 +20,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.cache import TtlCache
 from app.fpl_client import EntryResponse, FplClient
 from app.ingest import GameweekNotLive, RunInProgress
+from app.ingest import leagues as leagues_module
 from app.ingest.entry import refresh_entry
 from app.ingest.leagues import discover_leagues, ingest_league, ingest_leagues
 from app.ingest.reference import refresh_reference
@@ -193,6 +194,40 @@ async def test_a_whole_league_is_stored(
     direct = league_metrics(LEAGUE, G, await read_picks(db, G, ids), ME, ids, metrics.computed_at)
     assert metrics == direct
     assert (metrics.status, metrics.n_entries) == ("complete", 80)
+
+
+async def test_every_stored_squad_has_its_gameweek_row_with_the_chip(
+    db: AsyncSession, ingest: Ingest, fpl: FakeFpl
+) -> None:
+    """Without that row a missing chip would read as no chip played."""
+    chips = {row["entry"]: picks_of(row["entry"])["active_chip"] for row in RESULTS}
+    boosted = [row for row in RIVALS if chips[row["entry"]] == "bboost"]
+    assert len(boosted) == 2  # the only chips anyone in the recorded league played
+    rows = [MINE, *boosted, *(row for row in RIVALS if row not in boosted)][:5]
+    fpl.queue = [standings(rows), *(ok(picks_of(row["entry"])) for row in rows[1:4])]
+    fpl.queue.append(httpx.Response(404))
+    assert (await ingest()).status == RunStatus.partial
+
+    gameweeks = {
+        row.manager_id: row for row in await stored(db, ManagerGameweek) if row.gameweek == G
+    }
+    assert set(gameweeks) == await owners(db) == {row["entry"] for row in rows[:4]}
+    assert {entry: row.active_chip for entry, row in gameweeks.items()} == {
+        row["entry"]: chips[row["entry"]] for row in rows[:4]
+    }
+
+
+async def test_picks_and_gameweek_row_of_a_rival_are_one_transaction(
+    db: AsyncSession, ingest: Ingest, fpl: FakeFpl, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fails(*_: Any) -> None:
+        raise RuntimeError("the database refused the picks")
+
+    monkeypatch.setattr(leagues_module, "store_picks", fails)
+    fpl.queue = [standings(SMALL)]
+    with pytest.raises(RuntimeError):
+        await ingest()
+    assert await db.get(ManagerGameweek, (SMALL[1]["entry"], G)) is None
 
 
 async def test_running_again_refetches_only_the_standings(
