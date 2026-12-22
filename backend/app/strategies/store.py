@@ -5,6 +5,7 @@ reads them. Everything is computed from stored rows: no FPL call and no model ca
 """
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy.dialects.postgresql import insert
@@ -54,16 +55,19 @@ async def build_context(
         session, manager_id, gameweek, tough_run_fdr=thresholds.tough_run_fdr
     )
     chip_plays = await session.exec(select(ChipPlay).where(ChipPlay.manager_id == manager_id))
+    players = await _read_players(session, gameweek)
+    leagues = await _read_leagues(session, manager_id, squad.squad_as_of_gameweek)
+    _log_left_out(leagues, players, gameweek)
     return StrategyContext(
         gameweek=gameweek,
         squad_as_of_gameweek=squad.squad_as_of_gameweek,
         squad=squad,
-        players=await _read_players(session, gameweek),
+        players=players,
         teams=list(await session.exec(select(Team))),
         fixtures=list(await session.exec(select(Fixture))),
         chip_windows=list(await session.exec(select(ChipWindow))),
         chip_plays=list(chip_plays),
-        leagues=await _read_leagues(session, manager_id, squad.squad_as_of_gameweek),
+        leagues=leagues,
         league=None,
         thresholds=thresholds,
     )
@@ -114,6 +118,25 @@ async def _read_leagues(
         except (NoPicksError, MissingPicksError, ValueError) as error:
             logger.warning("no metrics for league %s gameweek %s: %s", league.id, gameweek, error)
     return contexts
+
+
+def _log_left_out(
+    leagues: Sequence[LeagueContext], players: Sequence[PlayerView], gameweek: int
+) -> None:
+    """Name the league assets the strategies cannot show, so that a dropped threat leaves a trace.
+
+    It is done here because the strategies themselves are pure.
+    """
+    known = {view.element_id for view in players}
+    for league in leagues:
+        for asset in league.metrics.assets if league.metrics else []:
+            if asset.element_id not in known:
+                logger.info(
+                    "league %s: element %s is left out, it has no snapshot for gameweek %s",
+                    league.league.id,
+                    asset.element_id,
+                    gameweek,
+                )
 
 
 async def _league_context(
