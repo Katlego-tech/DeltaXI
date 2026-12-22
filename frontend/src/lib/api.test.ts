@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import differentialsExample from "@/test/fixtures/league-differentials.json";
 import overviewExample from "@/test/fixtures/league-overview.json";
-import leaguesExample from "@/test/fixtures/leagues.from-contract.json";
+import leaguesExample from "@/test/fixtures/leagues.json";
 import squadExample from "@/test/fixtures/league-entry-squad.json";
 import playerExample from "@/test/fixtures/player.json";
 import playerLeaguesExample from "@/test/fixtures/player-leagues.json";
@@ -95,6 +95,7 @@ describe("the api.md examples", () => {
 
   it.each([
     "report",
+    "leagues",
     "league-overview",
     "league-differentials",
     "league-entry-squad",

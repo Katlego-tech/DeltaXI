@@ -10,9 +10,7 @@ import type {
 } from "@/lib/api";
 import differentials from "./fixtures/league-differentials.json";
 import overview from "./fixtures/league-overview.json";
-// From the API contract (api.md §5.5), as written there: the endpoint is not built yet, so there is no
-// served body to copy. Replace it with the backend's own fixture when there is one.
-import leagues from "./fixtures/leagues.from-contract.json";
+import leagues from "./fixtures/leagues.json";
 import { mockApi, renderWithQueries } from "./render";
 
 /** The invented league 900, as the endpoints serve it. Every state below is derived from it. */
