@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -10,11 +11,14 @@ import pytest
 from fake_fpl import FETCHED_AT, FakeClock, FakeFpl, ok, recorded
 from ingest_rows import stored, when
 from redis.asyncio import Redis
+from sqlalchemy import event, text
+from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlmodel import SQLModel, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app import __main__ as cli
 from app.cache import TtlCache
+from app.db import create_engine
 from app.fpl_client import FplClient
 from app.ingest import UNKNOWN_ENTRY_ERROR, GameweekNotLive, RunInProgress
 from app.ingest.entry import refresh_entry
@@ -31,6 +35,7 @@ from app.models import (
     RunKind,
     RunStatus,
 )
+from app.report.facts import build_squad_facts
 
 ME = 1
 G = 16
@@ -59,6 +64,11 @@ COUNTS = {
     "MiniLeague": len(LEAGUES),
 }
 NOTHING = dict.fromkeys(COUNTS, 0)
+
+# A recorded squad with two automatic substitutions: 346 for 112, and 334 for 356. The captain is
+# 411, the vice-captain 480, and 251 is the substitute goalkeeper.
+SUBSTITUTED: dict[str, Any] = json.loads(recorded("picks_25609_gw15.json"))
+FIRST_SUB, SECOND_SUB = SUBSTITUTED["automatic_subs"]
 
 type Refresh = Callable[..., Any]
 
@@ -204,6 +214,70 @@ async def test_league_size_and_type_at_the_edges(
     assert [record.message for record in caplog.records if "league_type" in record.message] == [
         "unknown league_type 'q'"
     ]
+
+
+# --- The deadline lineup ---
+
+
+def finished(**changes: Any) -> httpx.Response:
+    """The substituted squad as my picks for G, with my own bank, value and rank."""
+    return ok({**SUBSTITUTED, "entry_history": PICKS["entry_history"], **changes})
+
+
+async def test_the_lineup_is_stored_as_it_was_at_the_deadline(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl
+) -> None:
+    fpl.queue = [ok(ENTRY), ok(HISTORY), finished()]
+    assert (await refresh()).status == RunStatus.complete
+
+    slots = {sent["element"]: sent["position"] for sent in SUBSTITUTED["picks"]}
+    slots |= {112: 10, 346: 13, 356: 4, 334: 15}
+    picks = await stored(db, GameweekPick)
+    assert {pick.element_id: pick.position for pick in picks} == slots
+    assert {pick.element_id: pick.multiplier for pick in picks} == {
+        element: 2 if element == 411 else int(slot <= 11) for element, slot in slots.items()
+    }
+    assert [pick.element_id for pick in picks if pick.is_captain] == [411]
+    assert [pick.element_id for pick in picks if pick.is_vice_captain] == [480]
+
+    facts = await build_squad_facts(db, ME, G + 1, tough_run_fdr=Decimal("3.5"))
+    assert (facts.players["112"].squad_slot, facts.players["112"].multiplier) == (10, 1)
+    assert (facts.players["346"].squad_slot, facts.players["346"].multiplier) == (13, 0)
+
+
+def with_flags(flag: str, *elements: int) -> dict[str, Any]:
+    return {"picks": [{**sent, flag: sent["element"] in elements} for sent in SUBSTITUTED["picks"]]}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"automatic_subs": [{**FIRST_SUB, "element_in": 40}]}, id="in not a pick"),
+        pytest.param({"automatic_subs": [{**FIRST_SUB, "element_out": 40}]}, id="out not a pick"),
+        pytest.param({"automatic_subs": [{**FIRST_SUB, "element_in": 249}]}, id="in on the bench"),
+        pytest.param({"automatic_subs": [{**FIRST_SUB, "element_out": 368}]}, id="out in the XI"),
+        pytest.param(
+            {"automatic_subs": [FIRST_SUB, {**SECOND_SUB, "element_in": 346}]}, id="in twice"
+        ),
+        pytest.param(
+            {"automatic_subs": [FIRST_SUB, {**SECOND_SUB, "element_out": 112}]}, id="out twice"
+        ),
+        pytest.param(with_flags("is_captain"), id="no captain"),
+        pytest.param(with_flags("is_captain", 411, 368), id="two captains"),
+        pytest.param(with_flags("is_vice_captain"), id="no vice-captain"),
+        pytest.param(with_flags("is_vice_captain", 411), id="captain is his own vice"),
+        pytest.param(with_flags("is_captain", 251), id="captain on the bench"),
+        pytest.param(with_flags("is_captain", 346), id="captain was a substitute"),
+    ],
+)
+async def test_substitutions_that_do_not_match_the_picks_store_nothing(
+    db: AsyncSession, refresh: Refresh, fpl: FakeFpl, changes: dict[str, Any]
+) -> None:
+    fpl.queue = [ok(ENTRY), ok(HISTORY), finished(**changes)]
+    run = await refresh()
+    assert run.status == RunStatus.failed
+    assert run.error == "automatic substitutions do not match the picks"
+    assert await counts(db) == NOTHING
 
 
 # --- Running it again ---
@@ -450,3 +524,32 @@ async def test_an_unreachable_database_is_explained(
     environment.setenv("DELTAXI_DATABASE_URL", f"postgresql+psycopg://127.0.0.1:{closed_port}/x")
     assert await command(["refresh-reference"]) == 1
     assert "database" in capsys.readouterr().err
+
+
+async def test_a_failing_write_does_not_print_what_it_was_writing(
+    db: AsyncSession,
+    command: Callable[..., Any],
+    environment: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def impatient_engine(database_url: str) -> AsyncEngine:
+        engine = create_engine(database_url)
+
+        @event.listens_for(engine.sync_engine, "begin")
+        def give_up_soon(connection: Any) -> None:
+            connection.exec_driver_sql("SET LOCAL lock_timeout = '200ms'")
+
+        return engine
+
+    environment.setattr(cli, "create_engine", impatient_engine)
+    assert await command(["refresh-reference"]) == 0
+    connection = await db.connection()
+    await connection.execute(text(f'LOCK TABLE "{MiniLeague.__tablename__}" IN SHARE MODE'))
+    assert await command(["refresh-entry"]) == 1
+    await db.rollback()
+
+    message = capsys.readouterr().err
+    assert "lock timeout" in message
+    assert "parameters" not in message
+    assert LEAGUES[0]["name"] not in message
+    assert await counts(db) == NOTHING
