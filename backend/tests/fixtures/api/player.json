@@ -1,0 +1,31 @@
+{
+  "gameweek": 13, "squad_as_of_gameweek": 12,
+  "generated_at": "2026-11-29T19:50:00Z", "status": "complete", "partial": null, "stale": null,
+  "player": {
+    "element_id": 411, "web_name": "Haaland", "first_name": "Erling", "second_name": "Haaland",
+    "team_id": 15, "team_short_name": "MCI", "team_name": "Man City", "position": "FWD",
+    "now_cost": 157, "cost_change_event": 0,
+    "form": "3.8", "selected_by_percent": "75.4", "ep_next": "3.8",
+    "status": "a", "chance_of_playing_next_round": 100, "news": "", "news_added": "2026-10-19T13:00:10.543876Z",
+    "transfers_in_event": 18554, "transfers_out_event": 17764, "net_transfers_event": 790
+  },
+  "in_my_squad": true,
+  "squad_facts": {
+    "element_id": 411, "web_name": "Haaland", "first_name": "Erling", "second_name": "Haaland",
+    "team_id": 15, "team_short_name": "MCI", "team_name": "Man City", "position": "FWD",
+    "squad_slot": 11, "multiplier": 2, "is_captain": true, "is_vice_captain": false,
+    "form": "3.8", "selected_by_percent": "75.4", "ep_next": "3.8",
+    "status": "a", "chance_of_playing_next_round": 100, "news": "", "news_added": "2026-10-19T13:00:10.543876Z",
+    "now_cost": 157, "cost_change_event": 0, "transfers_in_event": 18554, "transfers_out_event": 17764, "net_transfers_event": 790,
+    "fixtures": [
+      {"fixture_id": 128, "gameweek": 13, "kickoff_time": "2026-12-02T19:30:00Z", "opponent_team_id": 13, "opponent_short_name": "LEE", "venue": "H", "fdr": 3},
+      {"fixture_id": 133, "gameweek": 14, "kickoff_time": "2026-12-05T20:00:00Z", "opponent_team_id": 4, "opponent_short_name": "BRE", "venue": "A", "fdr": 4},
+      {"fixture_id": 149, "gameweek": 15, "kickoff_time": "2026-12-12T17:30:00Z", "opponent_team_id": 6, "opponent_short_name": "CHE", "venue": "H", "fdr": 4},
+      {"fixture_id": 158, "gameweek": 16, "kickoff_time": "2026-12-19T15:00:00Z", "opponent_team_id": 11, "opponent_short_name": "HUL", "venue": "H", "fdr": 2},
+      {"fixture_id": 169, "gameweek": 17, "kickoff_time": "2026-12-26T20:00:00Z", "opponent_team_id": 17, "opponent_short_name": "NEW", "venue": "A", "fdr": 3}
+    ],
+    "fixture_counts": {"13": 1, "14": 1, "15": 1, "16": 1, "17": 1},
+    "next3_avg_fdr": "3.67", "next5_avg_fdr": "3.20", "prev5_avg_fdr": "3.20"
+  },
+  "leagues": []
+}

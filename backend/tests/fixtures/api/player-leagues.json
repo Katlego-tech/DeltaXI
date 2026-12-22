@@ -1,0 +1,16 @@
+{
+  "leagues": [
+    {
+      "league": {"league_id": 900, "name": "Invented league 900", "eligibility": "eligible", "size": 4, "size_cap": 100, "skip_reason": null, "analysed": true},
+      "gameweek": 12, "computed_at": "2026-11-29T19:51:10Z", "metrics_status": "complete",
+      "n_entries": 4, "expected_entries": 4, "missing_entry_ids": [],
+      "asset": {"element_id": 9008, "owners_count": 4, "ml_own_pct": "100.00", "sum_multiplier": 7, "ml_eo_pct": "175.00", "my_multiplier": 2, "net_exposure_pp": "25.00"},
+      "owners": [
+        {"manager_id": 103, "entry_name": "Invented entry C", "player_name": "Invented manager C", "rank": 2, "total": 698, "multiplier": 3, "squad_slot": 8, "is_captain": true, "is_vice_captain": false, "is_me": false},
+        {"manager_id": 101, "entry_name": "Invented entry A", "player_name": "Invented manager A", "rank": 3, "total": 690, "multiplier": 2, "squad_slot": 8, "is_captain": true, "is_vice_captain": false, "is_me": true},
+        {"manager_id": 102, "entry_name": "Invented entry B", "player_name": "Invented manager B", "rank": 1, "total": 702, "multiplier": 1, "squad_slot": 8, "is_captain": false, "is_vice_captain": false, "is_me": false},
+        {"manager_id": 104, "entry_name": "Invented entry D", "player_name": "Invented manager D", "rank": 4, "total": 650, "multiplier": 1, "squad_slot": 8, "is_captain": false, "is_vice_captain": false, "is_me": false}
+      ]
+    }
+  ]
+}
