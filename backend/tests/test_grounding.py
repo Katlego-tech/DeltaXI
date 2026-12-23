@@ -1138,8 +1138,10 @@ def test_r8_accepts_the_sentence_as_the_prompt_words_it() -> None:
     statuses = [f"{HAALAND}/status", TARKOWSKI_STATUS, PEDRO_STATUS]
     alone = one[1].replace("<web_name>", "Tarkowski")
     assert check(specific(f"{alone}.", TARKOWSKI_STATUS), payload) == []
-    form = f"Haaland has form 3.8; {alone}."
-    assert check(specific(form, FORM, TARKOWSKI_STATUS), payload) == []
+    more = f"{alone}; {one[1].replace('<web_name>', 'Haaland')}."
+    assert check(specific(more, TARKOWSKI_STATUS, f"{HAALAND}/status"), payload) == []
+    other = f"{alone}; Haaland has form 3.8."  # what the prompt rules out
+    assert check(specific(other, TARKOWSKI_STATUS, FORM), payload) == [R8_PLAY]
     together = several[1]
     for name in ("Haaland", "Tarkowski", "João Pedro"):
         together = together.replace("<web_name>", name, 1)
