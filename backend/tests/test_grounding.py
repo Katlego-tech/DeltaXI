@@ -1136,8 +1136,9 @@ def test_r8_not_expected_to_play_needs_the_flagged_player_named() -> None:
 
 def test_r8_not_expected_to_play_in_another_gameweek_is_banned() -> None:
     later = f"{TARKOWSKI}/fixtures/1/gameweek"
-    sentence = specific("Tarkowski is not expected to play in GW14.", TARKOWSKI_STATUS, later)
-    assert check(sentence) == [R8_PLAY]
+    for weeks in ("GW14", "GW13 or GW14"):
+        text = f"Tarkowski is not expected to play in {weeks}."
+        assert check(specific(text, TARKOWSKI_STATUS, later)) == [R8_PLAY]
 
 
 def test_r8_not_expected_to_play_is_banned_in_a_general_sentence() -> None:
