@@ -220,6 +220,16 @@ def test_the_prompt_says_which_squad_it_is() -> None:
     ) in prompts.SYSTEM_PROMPT
 
 
+def test_the_prompt_gives_the_one_way_to_say_who_is_not_expected_to_play() -> None:
+    [rule] = [line for line in prompts.SYSTEM_PROMPT.splitlines() if line.startswith("5. ")]
+    assert rule.endswith(
+        'Say that a player is not expected to play only as "<web_name> is not expected to play", '
+        'or for several players as "<web_name>, <web_name> and <web_name> are not expected to '
+        'play": a sentence or a semicolon part of its own, with nothing added to it, that cites '
+        "the status or the not_expected_to_play flag of each player it names."
+    )
+
+
 # --- What is sent ---
 
 

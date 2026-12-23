@@ -495,9 +495,9 @@ describe("chip timing", () => {
     await showStrategy(chipsExample);
     expect(headersOf(TABLE)).toEqual(["Chip", "Can be played", "Gameweeks left"]);
     expect(rowsOf(TABLE).map((row) => row.textContent)).toEqual([
-      "Triple captainCan be playedGW1 to GW19Gameweeks left7",
-      "Bench boostCan be playedGW1 to GW19Gameweeks left7",
-      "Free hitCan be playedGW2 to GW19Gameweeks left7",
+      "Triple CaptainCan be playedGW1 to GW19Gameweeks left7",
+      "Bench BoostCan be playedGW1 to GW19Gameweeks left7",
+      "Free HitCan be playedGW2 to GW19Gameweeks left7",
       "WildcardCan be playedGW2 to GW19Gameweeks left7",
     ]);
   });

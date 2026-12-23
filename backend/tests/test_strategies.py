@@ -228,9 +228,9 @@ def resolve(document: Any, pointer: str) -> Any:
 # A chip is named as the web names it. These are the design's words, not the tested code's.
 CHIP_WORDS = {
     "wildcard": "Wildcard",
-    "freehit": "Free hit",
-    "bboost": "Bench boost",
-    "3xc": "Triple captain",
+    "freehit": "Free Hit",
+    "bboost": "Bench Boost",
+    "3xc": "Triple Captain",
 }
 # Why my captain is not an option, as the web says it. A blank gameweek is named.
 REASON_WORDS = {
@@ -249,8 +249,7 @@ def check_pointers(facts: StrategyFacts, verdict: Verdict) -> None:
     """Every pointer resolves, and the summary's numbers and names are all behind one.
 
     A chip's display name is accepted only as the mapped form of its cited `name` or `chip` leaf,
-    and the words of a reason only as that of the cited `ineligible_reason`. The rivals who played
-    Free Hit are the sum of the two cited counts, which is no leaf itself.
+    and the words of a reason only as that of the cited `ineligible_reason`.
     """
     assert not INTERNAL_WORDS.findall(verdict.summary), verdict.summary
     document = dump(facts)
@@ -262,10 +261,6 @@ def check_pointers(facts: StrategyFacts, verdict: Verdict) -> None:
         elif pointer == "/captain/ineligible_reason" and value is not None:
             value = REASON_WORDS[value]
         leaves |= {str(leaf) for leaf in (value if isinstance(value, list) else [value])}
-        if pointer.endswith("/earlier_squads"):
-            other = pointer.replace("/earlier_squads", "/free_hit_squads")
-            assert other in verdict.fact_refs
-            leaves.add(str(value + resolve(document, other)))
     assert len(verdict.fact_refs) == len(set(verdict.fact_refs))
 
     text = verdict.summary.replace("GW", "GW ")
@@ -1163,7 +1158,7 @@ CHIPS_FACTS = {
 CHIPS_VERDICT = {
     "strategy_id": "chips",
     "outcome": "on_track",
-    "summary": "You have 4 chips available: Triple captain, Bench boost, Free hit, Wildcard. "
+    "summary": "You have 4 chips available: Triple Captain, Bench Boost, Free Hit, Wildcard. "
     "No blank or double gameweek is scheduled up to gameweek 19.",
     "fact_refs": [
         "/chips_count",
@@ -1189,7 +1184,7 @@ def test_a_played_chip_is_gone() -> None:
     facts, verdict = judge("chips", context(chip_plays=[played(ChipName.bboost, 10)]))
     assert facts.chips_count == 3
     assert verdict.summary == (
-        "You have 3 chips available: Triple captain, Free hit, Wildcard. "
+        "You have 3 chips available: Triple Captain, Free Hit, Wildcard. "
         "No blank or double gameweek is scheduled up to gameweek 19."
     )
 
@@ -1229,7 +1224,7 @@ def test_one_chip_is_a_chip() -> None:
     facts, verdict = judge("chips", context(chip_plays=plays))
     assert facts.chips_count == 1
     assert verdict.summary == (
-        "You have 1 chip available: Triple captain. "
+        "You have 1 chip available: Triple Captain. "
         "No blank or double gameweek is scheduled up to gameweek 19."
     )
 
@@ -1258,8 +1253,8 @@ def test_a_tough_run_is_judged_by_as_many_gameweeks_as_on_the_web() -> None:
 def test_the_leaf_check_wants_the_cited_chip_and_no_code() -> None:
     """The check itself: another chip's name, or a raw code, is not behind the cited leaves."""
     facts, verdict = judge("chips", context(chip_plays=[played(ChipName.bboost, 10)]))
-    for wrong in ("Bench boost", "freehit"):
-        summary = verdict.summary.replace("Free hit", wrong)
+    for wrong in ("Bench Boost", "freehit"):
+        summary = verdict.summary.replace("Free Hit", wrong)
         with pytest.raises(AssertionError):
             check_pointers(facts, verdict.model_copy(update={"summary": summary}))
 
@@ -1274,9 +1269,9 @@ def test_an_expiring_chip_is_worth_acting_on(stop: int, expires: bool) -> None:
     assert (first.name, first.gameweeks_left) == (ChipName.bboost, stop - 12)
     assert first.expires_this_gameweek is expires
     assert verdict.outcome == ("consider_action" if expires else "on_track")
-    ending = " Bench boost expires after gameweek 13." if expires else ""
+    ending = " Bench Boost expires after gameweek 13." if expires else ""
     assert verdict.summary == (
-        "You have 4 chips available: Bench boost, Triple captain, Free hit, Wildcard. "
+        "You have 4 chips available: Bench Boost, Triple Captain, Free Hit, Wildcard. "
         f"No blank or double gameweek is scheduled up to gameweek 19.{ending}"
     )
     assert ("/chips_available/0/window_stop_gameweek" in verdict.fact_refs) is expires
@@ -1299,7 +1294,7 @@ def test_blank_and_double_gameweeks() -> None:
     assert facts.unscheduled_fixture_count == 0
     assert verdict.outcome == VerdictOutcome.consider_action
     assert verdict.summary == (
-        "You have 4 chips available: Triple captain, Bench boost, Free hit, Wildcard. "
+        "You have 4 chips available: Triple Captain, Bench Boost, Free Hit, Wildcard. "
         "Blank gameweek 14: ARS, TOT (3 of your players). "
         "Double gameweek 16: ARS, TOT (3 of your players)."
     )

@@ -248,7 +248,7 @@ describe("in my leagues", () => {
       "Invented entry B Invented manager BRank1Points702Slot8Multiplier×1",
       "Invented entry D Invented manager DRank4Points650Slot8Multiplier×1",
     ]);
-    expect(within(owner("C")).getByRole("img", { name: "Triple captain" })).toBeVisible();
+    expect(within(owner("C")).getByRole("img", { name: "Triple Captain" })).toBeVisible();
     expect(within(owner("A")).getByRole("img", { name: "Captain" })).toBeVisible();
     expect(within(owner("B")).queryByRole("img")).not.toBeInTheDocument();
   });

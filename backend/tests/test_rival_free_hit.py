@@ -124,7 +124,7 @@ async def test_the_squad_a_rival_has_back_is_counted(
     assert league_ownership(rows) == (["Groß"], "150.00", ["Raya", "Alysson", "Groß"])
     assert blocks(rows) == [told(1, 0)] * 3
     sentence = (
-        " 1 of your rivals played Free hit in GW12; the squad FPL has given back to them is "
+        " 1 of your rivals played Free Hit in GW12; the squad FPL has given back to them is "
         "counted."
     )
     for name in ("template", "minileague"):
@@ -226,26 +226,26 @@ async def test_rows_stored_before_the_field_existed_are_still_served(
         (
             1,
             0,
-            "1 of your rivals played Free hit in GW12; the squad FPL has given back to them is "
+            "1 of your rivals played Free Hit in GW12; the squad FPL has given back to them is "
             "counted.",
         ),
         (
             3,
             0,
-            "3 of your rivals played Free hit in GW12; the squad FPL has given back to each is "
+            "3 of your rivals played Free Hit in GW12; the squad FPL has given back to each is "
             "counted.",
         ),
         (
             0,
             2,
-            "2 of your rivals played Free hit in GW12; their earlier squad is not stored, so the "
-            "Free hit squad is counted.",
+            "2 of your rivals played Free Hit in GW12; their earlier squad is not stored, so the "
+            "Free Hit squad is counted.",
         ),
         (
             2,
             1,
-            "3 of your rivals played Free hit in GW12; the squad FPL has given back is counted "
-            "for 2 and is not stored for 1, whose Free hit squad is counted.",
+            "Some of your rivals played Free Hit in GW12: the squad FPL has given back is counted "
+            "for 2, and for 1 more it is not stored, so the Free Hit squad is counted.",
         ),
     ],
 )

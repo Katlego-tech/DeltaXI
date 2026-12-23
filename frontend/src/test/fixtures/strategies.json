@@ -185,7 +185,7 @@
       "verdict": {
         "strategy_id": "chips",
         "outcome": "on_track",
-        "summary": "You have 4 chips available: Triple captain, Bench boost, Free hit, Wildcard. No blank or double gameweek is scheduled up to gameweek 19.",
+        "summary": "You have 4 chips available: Triple Captain, Bench Boost, Free Hit, Wildcard. No blank or double gameweek is scheduled up to gameweek 19.",
         "fact_refs": [
           "/chips_count",
           "/chips_available/0/name",

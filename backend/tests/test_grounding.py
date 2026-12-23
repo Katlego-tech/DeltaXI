@@ -28,6 +28,7 @@ from app.narrative.grounding import (
     GroundingViolation,
     validate,
 )
+from app.narrative.prompts import SYSTEM_PROMPT
 from app.narrative.strategy_explainer import strategy_payload
 from app.strategies._common import NOT_EXPECTED_TO_PLAY
 
@@ -975,6 +976,10 @@ FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS, FREE_HIT_SQUADS = (
     for field in ("chip", "gameweek", "earlier_squads", "free_hit_squads")
 )
 BACK = "3 of your rivals played Free Hit in GW12, and the squad FPL has given back is counted."
+SOME = (  # the words of the verdict
+    "Some of your rivals played Free Hit in GW12: the squad FPL has given back is counted for 3, "
+    "and for 2 more it is not stored, so the Free Hit squad is counted."
+)
 NOT_STORED = "2 of your rivals played Free Hit in GW12, so their Free Hit squad is counted."
 
 
@@ -983,6 +988,7 @@ NOT_STORED = "2 of your rivals played Free Hit in GW12, so their Free Hit squad 
     [
         (BACK, (FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS), []),
         (NOT_STORED, (FREE_HIT_CHIP, FREE_HIT_WEEK, FREE_HIT_SQUADS), []),
+        (SOME, (FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS, FREE_HIT_SQUADS), []),
         (BACK, (FREE_HIT_WEEK, EARLIER_SQUADS), [("R9", "free hit")]),
         (BACK, (FREE_HIT_CHIP, FREE_HIT_WEEK, FREE_HIT_SQUADS), [("R6", "3")]),
         (BACK.replace("3", "4"), (FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS), [("R6", "4")]),
@@ -1122,6 +1128,25 @@ def test_r8_not_expected_to_play_is_backed_by_the_players_status(
     text: str, refs: list[str]
 ) -> None:
     assert check(specific(text, *refs)) == []
+
+
+def test_r8_accepts_the_sentence_as_the_prompt_words_it() -> None:
+    several = re.search(r'"(<web_name>, <web_name> and <web_name> are not [^"]+)"', SYSTEM_PROMPT)
+    one = re.search(r'"(<web_name> is not expected [^"]+)"', SYSTEM_PROMPT)
+    assert one is not None and several is not None
+    payload = edited(PAYLOAD, f"{HAALAND}/status", "i")
+    statuses = [f"{HAALAND}/status", TARKOWSKI_STATUS, PEDRO_STATUS]
+    alone = one[1].replace("<web_name>", "Tarkowski")
+    assert check(specific(f"{alone}.", TARKOWSKI_STATUS), payload) == []
+    form = f"Haaland has form 3.8; {alone}."
+    assert check(specific(form, FORM, TARKOWSKI_STATUS), payload) == []
+    together = several[1]
+    for name in ("Haaland", "Tarkowski", "João Pedro"):
+        together = together.replace("<web_name>", name, 1)
+    assert check(specific(f"{together}.", *statuses), payload) == []
+    # The flag of the differentials strategy, in place of a status.
+    flagged = one[1].replace("<web_name>", "Alysson")
+    assert check_differentials(specific(f"{flagged}.", ALYSSON_FLAG)) == []
 
 
 @pytest.mark.parametrize("status", ["i", "s", "u", "n", "a", "d"])
@@ -1479,8 +1504,8 @@ def chips_payload() -> Json:
                 "verdict": {
                     "strategy_id": "chips",
                     "outcome": "on_track",
-                    "summary": "You have 4 chips available: Triple captain, Bench boost, "
-                    "Free hit, Wildcard.",
+                    "summary": "You have 4 chips available: Triple Captain, Bench Boost, "
+                    "Free Hit, Wildcard.",
                     "fact_refs": [f"{facts}/{ref}" for ref in refs],
                 },
             }
@@ -1508,12 +1533,12 @@ def test_a_chip_name_in_a_verdict_needs_its_own_code() -> None:
     """The words of the summary do not back a chip; the cited code does."""
     names = "/strategies/chips/facts/chips_available/0/name"
     payload = edited(chips_payload(), names, "wildcard")
-    sentence = specific("Triple captain is 1 of your 4 chips.", CHIPS_SUMMARY)
+    sentence = specific("Triple Captain is 1 of your 4 chips.", CHIPS_SUMMARY)
     assert ("R9", "triple captain") in check_chips(sentence, payload)
 
 
 def test_r9_a_chip_name_in_cited_text_does_not_back_the_captain() -> None:
-    """The Triple captain of the chips verdict says nothing about who wears the armband."""
+    """The Triple Captain of the chips verdict says nothing about who wears the armband."""
     captain = specific("Haaland is your captain, with form 3.8.", CHIPS_SUMMARY, FORM)
     assert check_chips(captain) == [("R9", "captain")]
 

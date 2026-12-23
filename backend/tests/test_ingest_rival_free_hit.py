@@ -148,6 +148,47 @@ async def test_a_shared_rival_is_asked_for_the_earlier_squad_once(
     assert [run.request_count for run in await ingest_all(FIRST, SECOND)] == [3, 1]
 
 
+@pytest.mark.parametrize("answer", ["no squad", "impossible"])
+async def test_a_shared_rival_whose_earlier_squad_fails_is_asked_for_it_once(
+    ingest_all: Ingest, fpl: FakeFpl, answer: str
+) -> None:
+    refusal = httpx.Response(404) if answer == "no squad" else impossible()
+    fpl.queue = [standings([MINE, ROW], league=FIRST), played(ROW), refusal]
+    fpl.queue += [standings([MINE, ROW, OTHER], league=SECOND), played(OTHER)]
+    fpl.queue.append(played(OTHER, G - 1, None))  # another rival is still asked for
+    runs = await ingest_all(FIRST, SECOND)
+    assert [(run.status, run.request_count) for run in runs] == [
+        (RunStatus.complete, 3),
+        (RunStatus.complete, 3),
+    ]
+    assert fpl.paths.count(picks_path(ROW, G - 1)) == 1
+
+
+async def test_after_an_outage_no_later_league_asks_for_an_earlier_squad(
+    ingest_all: Ingest, fpl: FakeFpl
+) -> None:
+    fpl.queue = [standings([MINE, ROW], league=FIRST), played(ROW), *statuses(UNAVAILABLE)]
+    fpl.queue += [standings([MINE, ROW, OTHER], league=SECOND), played(OTHER)]
+    runs = await ingest_all(FIRST, SECOND)
+    assert [run.status for run in runs] == [RunStatus.complete] * 2
+    assert set(fpl.paths) & {picks_path(ROW, G - 1), picks_path(OTHER, G - 1)} == {
+        picks_path(ROW, G - 1)
+    }
+
+
+async def test_after_three_failures_in_a_row_no_later_league_asks_for_one_either(
+    ingest_all: Ingest, fpl: FakeFpl
+) -> None:
+    down = SUBSTITUTED[2:5]
+    fpl.queue = [standings([MINE, *down], league=FIRST), *statuses(UNAVAILABLE * 3)]
+    fpl.queue += [standings([MINE, ROW, OTHER, *down], league=SECOND), played(ROW), played(OTHER)]
+    assert [run.status for run in await ingest_all(FIRST, SECOND)] == [
+        RunStatus.failed,
+        RunStatus.partial,
+    ]
+    assert picks_path(ROW, G - 1) not in fpl.paths
+
+
 def impossible() -> httpx.Response:
     sent = json.loads(with_picks(RIVAL, two_captains).content)
     return ok({**sent, "entry_history": {**sent["entry_history"], "event": G - 1}})
