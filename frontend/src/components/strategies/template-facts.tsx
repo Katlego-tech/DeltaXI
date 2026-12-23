@@ -9,6 +9,7 @@ import { percent } from "@/lib/format";
 import { leagueHref } from "@/lib/href";
 import { cn } from "@/lib/utils";
 import { BenchTag, Empty, Fact, FactsTable, PlayerCell, PlayerName, ROW } from "./facts-table";
+import { RivalFreeHitsNote } from "./rival-free-hits";
 import type { FactsProps } from "./strategy-facts";
 
 /** 100.0%, in tenths. */
@@ -133,6 +134,7 @@ function League({ league, name, at, from, gw }: LeagueProps) {
         </Link>
       }
     >
+      <RivalFreeHitsNote told={league.rival_free_hits} at={at} />
       <p>
         You own <Fact at={`${at}/owned_count`}>{owned_count}</Fact> of <Fact at={`${at}/pool_size`}>{pool_size}</Fact>{" "}
         players with at least <Fact at={`${at}/threshold`}>{percent(threshold)}</Fact> ML-Own.

@@ -394,12 +394,19 @@ export interface TemplatePlayer extends PlayerLabel {
   squad_slot: number | null;          // null when I lack them
 }
 export interface TemplateLeaguePlayer { element_id: number; web_name: string; team_short_name: string; ml_own_pct: DecimalString; status: PlayerStatus }
+/** The rivals of a league who played Free Hit in the last gameweek, by the squad that is counted. */
+export interface RivalFreeHits {
+  chip: "freehit"; gameweek: number;
+  earlier_squads: number;             // the squad FPL has given back
+  free_hit_squads: number;            // the Free Hit squad: the earlier one is not stored
+}
 export interface TemplateLeagueFacts {
   league_id: number; league_status: LeagueStatus;
   n_entries: number; expected_entries: number;
   threshold: DecimalString;
   pool_size: number; owned_count: number; lacking_count: number;
   lacking: TemplateLeaguePlayer[];
+  rival_free_hits: RivalFreeHits | null;
 }
 export interface TemplateFacts extends FactsOf<"template"> {
   threshold: DecimalString;
@@ -459,6 +466,7 @@ export interface CaptaincyFacts extends FactsOf<"captaincy"> {
   ownership_basis: "selected_by_percent";
   options_count: number; options: CaptainOption[];
   captain: CurrentCaptain;
+  leagues: { league_id: number; rival_free_hits: RivalFreeHits | null }[];   // of every option
 }
 
 export interface ChipAvailable {
@@ -490,6 +498,7 @@ export interface MiniLeagueFacts extends FactsOf<"minileague"> {
   points_per_gw_needed: DecimalString; chase_threshold: DecimalString;
   compared_against: "leader" | "second" | null;   // null when I am the only entry
   rank_threats: ThreatRow[]; differentials_vs_leader: DiffRow[];
+  rival_free_hits: RivalFreeHits | null;
 }
 export interface NeedsDataFacts extends FactsOf<"minileague"> { missing: "league"[] }
 

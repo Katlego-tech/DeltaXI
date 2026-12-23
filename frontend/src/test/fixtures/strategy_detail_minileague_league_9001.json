@@ -63,7 +63,8 @@
         "my_multiplier": 0,
         "rival_multiplier": 1
       }
-    ]
+    ],
+    "rival_free_hits": null
   },
   "verdict": {
     "strategy_id": "minileague",

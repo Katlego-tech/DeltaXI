@@ -368,7 +368,7 @@ describe("template players", () => {
     // INVENTED league figures.
     const leagues = [9001, 9002, 9003].map((league_id) => ({
       league_id, league_status: "complete" as const, n_entries: 2, expected_entries: 2,
-      threshold: "25.0", pool_size: 4, owned_count: 4, lacking_count: 0, lacking: [],
+      threshold: "25.0", pool_size: 4, owned_count: 4, lacking_count: 0, lacking: [], rival_free_hits: null,
     }));
     await showStrategy(withFacts(templateExample, { leagues }), leagueNames);
     await screen.findByRole("region", { name: "Invented league 9001" });

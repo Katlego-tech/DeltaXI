@@ -238,7 +238,8 @@
       "ineligible_reason": null,
       "ep_next": "3.8",
       "selected_by_percent": "75.4"
-    }
+    },
+    "leagues": []
   },
   "verdict": {
     "strategy_id": "captaincy",
