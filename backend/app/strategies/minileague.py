@@ -11,6 +11,7 @@ from app.strategies import (
     DataNeed,
     FactsModel,
     NeedsDataFacts,
+    RivalFreeHits,
     StrategyContext,
     StrategyFacts,
     Verdict,
@@ -18,7 +19,13 @@ from app.strategies import (
     expect_facts,
     needs_data_verdict,
 )
-from app.strategies._common import name_list, standing_rows, threshold_text
+from app.strategies._common import (
+    name_list,
+    rival_free_hits_refs,
+    rival_free_hits_text,
+    standing_rows,
+    threshold_text,
+)
 
 MINILEAGUE_CITED_ROWS = 3  # the league screens show the full tables
 
@@ -58,6 +65,7 @@ class MiniLeagueFacts(StrategyFacts):
     compared_against: Literal["leader", "second"] | None  # null when I am the only entry
     rank_threats: list[ThreatRow]
     differentials_vs_leader: list[DiffRow]
+    rival_free_hits: RivalFreeHits | None = None  # a row from before T058 has none
 
 
 class MiniLeagueTactics:
@@ -130,6 +138,7 @@ class MiniLeagueTactics:
                 )
                 for row in differentials[:MINILEAGUE_CITED_ROWS]
             ],
+            rival_free_hits=league.rival_free_hits,
         )
 
     def verdict(self, facts: StrategyFacts) -> Verdict:
@@ -177,6 +186,7 @@ def _summary(facts: MiniLeagueFacts, *, chasing: bool) -> Iterator[str]:
         yield f" Biggest rank threats: {names}."
     if facts.league_status == "partial":
         yield f" Computed over {facts.n_entries} of {facts.expected_entries} entries (partial)."
+    yield rival_free_hits_text(facts.rival_free_hits)
 
 
 def _fact_refs(facts: MiniLeagueFacts, *, chasing: bool) -> Iterator[str]:
@@ -199,3 +209,4 @@ def _fact_refs(facts: MiniLeagueFacts, *, chasing: bool) -> Iterator[str]:
             yield f"/rank_threats/{index}/net_exposure_pp"
     if facts.league_status == "partial":
         yield from ("/n_entries", "/expected_entries")
+    yield from rival_free_hits_refs(facts.rival_free_hits)

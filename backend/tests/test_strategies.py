@@ -248,19 +248,24 @@ INTERNAL_WORDS = re.compile(r"\b(?:[^\W_]+(?:_[^\W_]+)+|3xc|bboost|freehit|wildc
 def check_pointers(facts: StrategyFacts, verdict: Verdict) -> None:
     """Every pointer resolves, and the summary's numbers and names are all behind one.
 
-    A chip's display name is accepted only as the mapped form of its cited `name` leaf, and the
-    words of a reason only as that of the cited `ineligible_reason`.
+    A chip's display name is accepted only as the mapped form of its cited `name` or `chip` leaf,
+    and the words of a reason only as that of the cited `ineligible_reason`. The rivals who played
+    Free Hit are the sum of the two cited counts, which is no leaf itself.
     """
     assert not INTERNAL_WORDS.findall(verdict.summary), verdict.summary
     document = dump(facts)
     leaves: set[str] = set()
     for pointer in verdict.fact_refs:
         value = resolve(document, pointer)
-        if re.fullmatch(r"/chips_available/\d+/name", pointer):
+        if re.fullmatch(r"/chips_available/\d+/name|.*/rival_free_hits/chip", pointer):
             value = CHIP_WORDS[value]
         elif pointer == "/captain/ineligible_reason" and value is not None:
             value = REASON_WORDS[value]
         leaves |= {str(leaf) for leaf in (value if isinstance(value, list) else [value])}
+        if pointer.endswith("/earlier_squads"):
+            other = pointer.replace("/earlier_squads", "/free_hit_squads")
+            assert other in verdict.fact_refs
+            leaves.add(str(value + resolve(document, other)))
     assert len(verdict.fact_refs) == len(set(verdict.fact_refs))
 
     text = verdict.summary.replace("GW", "GW ")

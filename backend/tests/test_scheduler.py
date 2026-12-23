@@ -963,6 +963,9 @@ async def test_a_rivals_squad_that_cannot_be_fetched_changes_nothing_else(
     await play(start())
     await rivals_play_free_hit(db, SHARED)
     before = (await api.get("/api/v1/leagues")).json()
+    assert {row["last_run"]["status"] for row in before["leagues"] if row["analysed"]} == {
+        "complete"
+    }
     fpl.answers[earlier_path(SHARED)] = httpx.Response(404)
     scheduler = start()
     asked = await play(scheduler, 120)
@@ -970,7 +973,8 @@ async def test_a_rivals_squad_that_cannot_be_fetched_changes_nothing_else(
     failed = [run for run in await runs(db, RunKind.league) if run.status == RunStatus.failed]
     assert len(failed) == 13
     assert min(pauses(failed)) >= timedelta(minutes=5)
-    assert (await api.get("/api/v1/leagues")).json() == before
+    after = (await api.get("/api/v1/leagues")).json()
+    assert (after["leagues"], after["partial"]) == (before["leagues"], None)
     # The facts step ran in the first of those ticks, and says which squad it counts.
     assert await free_hits_told(db) == {FIRST: (0, 1), SECOND: (0, 1)}
     assert await play(start(), 10) == []  # the count is in the database

@@ -5,7 +5,8 @@ reads them. Everything is computed from stored rows: no FPL call and no model ca
 """
 
 import logging
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -14,8 +15,16 @@ from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.freshness import read_ingested_gameweeks
-from app.metrics import MissingPicksError, NoPicksError, leader_comparison, league_metrics
+from app.gameweeks import read_stored_chips, rival_squad_from
+from app.metrics import (
+    MissingPicksError,
+    NoPicksError,
+    PickRow,
+    leader_comparison,
+    league_metrics,
+)
 from app.models import (
+    ChipName,
     ChipPlay,
     ChipWindow,
     Fixture,
@@ -35,6 +44,7 @@ from app.strategies import (
     DataNeed,
     LeagueContext,
     PlayerView,
+    RivalFreeHits,
     Strategy,
     StrategyContext,
     StrategyResultDraft,
@@ -146,8 +156,8 @@ def _log_left_out(
 async def _league_context(
     session: AsyncSession, league: MiniLeague, squad: SquadFacts
 ) -> LeagueContext:
-    """The rivals' squads of the last gameweek against the one I hold now, which after a Free Hit
-    is an earlier one. Raises what `league_metrics` raises.
+    """The squads everyone in the league holds after the last gameweek, mine and the rivals',
+    which after a Free Hit are earlier ones. Raises what `league_metrics` raises.
     """
     manager_id, gameweek = squad.manager_id, squad.squad_as_of_gameweek
     stored = await session.exec(
@@ -158,10 +168,8 @@ async def _league_context(
     entries = list(stored)
     entry_ids = [entry.manager_id for entry in entries]
     mine = {manager_id} & set(entry_ids)
-    picks = [
-        *await read_picks(session, gameweek, set(entry_ids) - mine),
-        *await read_picks(session, squad.squad_from_gameweek, mine),
-    ]
+    theirs, free_hits = await _read_rival_picks(session, gameweek, set(entry_ids) - mine)
+    picks = [*theirs, *await read_picks(session, squad.squad_from_gameweek, mine)]
     metrics = league_metrics(
         league.id, gameweek, picks, manager_id, entry_ids, computed_at=datetime.now(UTC)
     )
@@ -171,7 +179,45 @@ async def _league_context(
             comparison = leader_comparison(picks, standing_rows(entries), manager_id)
         except MissingPicksError as error:  # the rival's: mine are in the metrics
             logger.warning("no comparison in league %s: %s", league.id, error)
-    return LeagueContext(league=league, entries=entries, metrics=metrics, comparison=comparison)
+    return LeagueContext(
+        league=league,
+        entries=entries,
+        metrics=metrics,
+        comparison=comparison,
+        rival_free_hits=free_hits,
+    )
+
+
+async def _read_rival_picks(
+    session: AsyncSession, gameweek: int, rivals: Collection[int]
+) -> tuple[list[PickRow], RivalFreeHits | None]:
+    """The picks of `gameweek`, or after a Free Hit those of the squad given back.
+
+    Where that squad is not stored, the Free Hit squad stays, and the count says so.
+    """
+    chips = await read_stored_chips(session, rivals, gameweek)
+    played = {
+        rival: rival_squad_from(theirs, gameweek)
+        for rival, theirs in chips.items()
+        if theirs.get(gameweek) == ChipName.freehit
+    }
+    by_gameweek: defaultdict[int, set[int]] = defaultdict(set)
+    for rival in rivals:
+        by_gameweek[played.get(rival) or gameweek].add(rival)
+    picks = [
+        pick
+        for squad_from, managers in sorted(by_gameweek.items())
+        for pick in await read_picks(session, squad_from, managers)
+    ]
+    if not played:
+        return picks, None
+    not_stored = sum(squad_from is None for squad_from in played.values())
+    return picks, RivalFreeHits(
+        chip="freehit",
+        gameweek=gameweek,
+        earlier_squads=len(played) - not_stored,
+        free_hit_squads=not_stored,
+    )
 
 
 async def refresh_strategies(

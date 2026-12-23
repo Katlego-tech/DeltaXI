@@ -1,10 +1,11 @@
 """Small helpers shared by the strategies. Rounding lives in `app.numbers`."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from decimal import Decimal
 
-from app.metrics import LeagueEntryRow
+from app.metrics import LeagueEntryRow, LeagueMetrics
 from app.models import ChipName, Fixture, LeagueEntry, PlayerStatus
+from app.strategies import LeagueContext, RivalFreeHits, StrategyContext
 
 NEXT_WINDOW = PREV_WINDOW = 5  # gameweeks
 STARTERS = 11
@@ -46,6 +47,36 @@ def standing_rows(entries: Iterable[LeagueEntry]) -> list[LeagueEntryRow]:
         LeagueEntryRow(manager_id=entry.manager_id, rank=entry.rank, total=entry.total)
         for entry in entries
     ]
+
+
+def leagues_with_metrics(ctx: StrategyContext) -> list[tuple[LeagueContext, LeagueMetrics]]:
+    """By id."""
+    found = [(league, league.metrics) for league in ctx.leagues if league.metrics is not None]
+    return sorted(found, key=lambda pair: pair[1].league_id)
+
+
+def rival_free_hits_text(told: RivalFreeHits | None) -> str:
+    """The sentence a league's part of a summary ends with, after a space, or nothing."""
+    if told is None:
+        return ""
+    chip, back, kept = CHIP_NAMES[ChipName(told.chip)], told.earlier_squads, told.free_hit_squads
+    if kept == 0:
+        whose = "them" if back == 1 else "each"
+        which = f"the squad FPL has given back to {whose} is counted"
+    elif back == 0:
+        which = f"their earlier squad is not stored, so the {chip} squad is counted"
+    else:
+        which = (
+            f"the squad FPL has given back is counted for {back} and is not stored for {kept}, "
+            f"whose {chip} squad is counted"
+        )
+    return f" {back + kept} of your rivals played {chip} in GW{told.gameweek}; {which}."
+
+
+def rival_free_hits_refs(told: RivalFreeHits | None, base: str = "") -> Iterator[str]:
+    """What that sentence cites. `base` is the pointer of the league's block."""
+    if told is not None:
+        yield from (f"{base}/rival_free_hits/{field}" for field in RivalFreeHits.model_fields)
 
 
 def name_list(names: Iterable[str]) -> str:

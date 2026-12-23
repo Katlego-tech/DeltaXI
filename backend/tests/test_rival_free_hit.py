@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from league_example import add_picks, get
 from sqlalchemy import delete
-from sqlmodel import Session, col
+from sqlmodel import Session, col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from test_api_report import HOUR
 from test_api_report import now as now  # fixtures
@@ -121,7 +121,7 @@ async def test_the_squad_a_rival_has_back_is_counted(
 ) -> None:
     field_squad(session, RIVAL, S, None, isak=False)
     rows = by_strategy(await refresh(db))
-    assert league_ownership(rows) == (["Groß"], "150.00", ["Haaland", "Raya", "Alysson", "Groß"])
+    assert league_ownership(rows) == (["Groß"], "150.00", ["Raya", "Alysson", "Groß"])
     assert blocks(rows) == [told(1, 0)] * 3
     sentence = (
         " 1 of your rivals played Free hit in GW12; the squad FPL has given back to them is "
@@ -201,6 +201,23 @@ async def test_the_league_screens_still_show_the_free_hit_squad(
     detail = (await get("/strategies/minileague?league_id=9001")).json()
     assert detail["facts"]["rival_free_hits"] == told(1, 0)
     assert ISAK not in {row["element_id"] for row in detail["facts"]["differentials_vs_leader"]}
+
+
+async def test_rows_stored_before_the_field_existed_are_still_served(
+    ready: None, free_hit: None, session: Session, db: AsyncSession, now: datetime
+) -> None:
+    await facts_step(db, now - HOUR)
+    for row in session.exec(select(StrategyResult)):
+        new = {"rival_free_hits"} | ({"leagues"} if row.strategy_id == "captaincy" else set())
+        row.facts = {key: value for key, value in row.facts.items() if key not in new}
+        if row.strategy_id == "template":
+            [block] = row.facts["leagues"]
+            block = {key: value for key, value in block.items() if key not in new}
+            row.facts = row.facts | {"leagues": [block]}
+    session.commit()
+    for path in ("template", "captaincy", "minileague?league_id=9001"):
+        response = await get(f"/strategies/{path}")
+        assert response.status_code == 200, response.text
 
 
 @pytest.mark.parametrize(

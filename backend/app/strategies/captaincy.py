@@ -6,6 +6,8 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import Literal
 
+from pydantic import Field
+
 from app.metrics import LeagueAssetMetric, LeagueMetrics
 from app.models import PlayerStatus
 from app.numbers import fdr_average
@@ -15,6 +17,7 @@ from app.strategies import (
     DataNeed,
     FactsModel,
     NeedsDataFacts,
+    RivalFreeHits,
     StrategyContext,
     StrategyFacts,
     Thresholds,
@@ -23,7 +26,12 @@ from app.strategies import (
     expect_facts,
     needs_data_verdict,
 )
-from app.strategies._common import INELIGIBLE_REASONS, NOT_EXPECTED_TO_PLAY, STARTERS
+from app.strategies._common import (
+    INELIGIBLE_REASONS,
+    NOT_EXPECTED_TO_PLAY,
+    STARTERS,
+    leagues_with_metrics,
+)
 
 
 class OwnershipTier(StrEnum):
@@ -80,12 +88,21 @@ class CurrentCaptain(FactsModel):
     selected_by_percent: str
 
 
+class CaptaincyLeague(FactsModel):
+    """What holds for a league's figures in every option."""
+
+    league_id: int
+    rival_free_hits: RivalFreeHits | None
+
+
 class CaptaincyFacts(StrategyFacts):
     # FPL publishes no overall effective ownership per player, so nothing may call this "EO".
     ownership_basis: Literal["selected_by_percent"]
     options_count: int
     options: list[CaptainOption]
     captain: CurrentCaptain
+    # A row from before T058 has none.
+    leagues: list[CaptaincyLeague] = Field(default_factory=list[CaptaincyLeague])
 
 
 class Captaincy:
@@ -125,6 +142,10 @@ class Captaincy:
                 ep_next=_ep_text(captain),
                 selected_by_percent=str(captain.selected_by_percent),
             ),
+            leagues=[
+                CaptaincyLeague(league_id=metrics.league_id, rival_free_hits=league.rival_free_hits)
+                for league, metrics in leagues_with_metrics(ctx)
+            ],
         )
 
     def verdict(self, facts: StrategyFacts) -> Verdict:
@@ -192,10 +213,9 @@ def _league_assets(
     ctx: StrategyContext,
 ) -> list[tuple[LeagueMetrics, Mapping[int, LeagueAssetMetric]]]:
     """Each league that has metrics, by id, with its assets by element."""
-    metrics = [league.metrics for league in ctx.leagues if league.metrics is not None]
     return [
-        (league, {asset.element_id: asset for asset in league.assets})
-        for league in sorted(metrics, key=lambda league: league.league_id)
+        (metrics, {asset.element_id: asset for asset in metrics.assets})
+        for _, metrics in leagues_with_metrics(ctx)
     ]
 
 

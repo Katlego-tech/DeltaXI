@@ -35,6 +35,7 @@ from test_ingest_leagues import G as G
 from test_ingest_leagues import ingest as ingest  # fixtures
 from test_ingest_leagues import ingest_all as ingest_all
 from test_ingest_leagues import ready as ready
+from test_ingest_leagues import unfinished as unfinished
 
 from app.fpl_client import EntryPicksResponse
 from app.ingest.lineup import deadline_lineup
@@ -91,7 +92,7 @@ async def gameweeks_of(db: AsyncSession, entry: int = RIVAL) -> dict[int, str | 
 
 
 async def test_the_deadline_lineup_before_the_free_hit_is_stored(
-    db: AsyncSession, ingest: Ingest, fpl: FakeFpl, redis: Redis
+    db: AsyncSession, unfinished: None, ingest: Ingest, fpl: FakeFpl, redis: Redis
 ) -> None:
     now = [played(ROW, now=True), played(OTHER, chip=None, now=True)]
     fpl.queue = [standings([MINE, ROW, OTHER]), *now, played(ROW, G - 1, None)]
