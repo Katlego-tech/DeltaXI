@@ -243,6 +243,16 @@ describe("the flags", () => {
     expect(row("Tarkowski")).toHaveFocus();
   });
 
+  it("names a flagged player who is missing from the facts by their FPL id", async () => {
+    const { facts } = reportExample;
+    const flags = facts.flags.map((flag) => (flag.element_id === TARKOWSKI ? { ...flag, element_id: 9999 } : flag));
+    await showReport({ ...reportExample, facts: { ...facts, flags } });
+    const section = screen.getByRole("region", { name: "9 flags" });
+    expect(within(section).queryByRole("button", { name: "Tarkowski" })).not.toBeInTheDocument();
+    await userEvent.click(within(section).getByRole("button", { name: "Player 9999" }));
+    expect(await screen.findByRole("dialog", { name: "Why Player 9999 is flagged" })).toBeVisible();
+  });
+
   it("says so when there are none", async () => {
     const none = Object.fromEntries(Object.keys(exampleKinds).map((kind) => [kind, 0])) as typeof exampleKinds;
     await showReport({

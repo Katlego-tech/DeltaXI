@@ -8,7 +8,6 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-secondary",
         secondary: "bg-secondary text-secondary-foreground enabled:hover:bg-border",
         ghost: "hover:bg-accent hover:text-accent-foreground",
       },
@@ -17,9 +16,11 @@ const buttonVariants = cva(
         icon: "size-11",
       },
     },
-    defaultVariants: { variant: "default", size: "default" },
+    defaultVariants: { size: "default" },
   },
 );
+
+type Variants = VariantProps<typeof buttonVariants>;
 
 export function Button({
   className,
@@ -28,7 +29,11 @@ export function Button({
   asChild = false,
   type = "button",
   ...props
-}: ComponentProps<"button"> & VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
+}: ComponentProps<"button"> & {
+  variant: NonNullable<Variants["variant"]>;
+  size?: Variants["size"];
+  asChild?: boolean;
+}) {
   const Comp = asChild ? Slot.Root : "button";
   return (
     <Comp

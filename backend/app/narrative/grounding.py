@@ -634,6 +634,63 @@ _MONTH = re.compile(
 )
 _EXPECTED_POINTS = "fpl's expected points"
 
+# What a verdict calls the status codes i, s, u and n. FPL says it, so it is not our prediction.
+_NOT_EXPECTED = "not expected to play"
+_NOT_EXPECTED_STATUSES = {"i", "s", "u", "n"}
+_NOT_EXPECTED_FLAG = "not_expected_to_play"
+_FLAGGED = "flagged: "
+
+
+def _says_not_expected(leaf: _Leaf) -> bool:
+    """A verdict summary names several players, so it says it of nobody in particular."""
+    if leaf.key == "status":
+        return leaf.value in _NOT_EXPECTED_STATUSES
+    if leaf.key == "flags":
+        return bool(leaf.value == _NOT_EXPECTED_FLAG)
+    return (
+        leaf.key in _TEXT_KEYS - {"summary"}
+        and isinstance(leaf.value, str)
+        and _NOT_EXPECTED in _fold(leaf.value)
+    )
+
+
+def _without_backed_status(
+    sentence: Sentence,
+    text: str,
+    without_names: str,
+    players: Sequence[_Mention],
+    pool: _Pool,
+    gameweek: int,
+) -> str:
+    """`text` with "not expected to play" masked, if that only repeats what the cited facts say.
+
+    Every part of the sentence, between semicolons, must be one of these and nothing more: "A, B
+    and C are not expected to play", with the gameweek or without; "A (not expected to play, tough
+    run)", with the run or without; "A (tough run)". Each player said not to play needs a cited
+    fact of their own that says it. `without_names` is the folded text with the players masked.
+    """
+    if sentence.kind == "general" or _NOT_EXPECTED not in without_names:
+        return text
+    name = "\0+"
+    shape = re.compile(
+        rf"{name}(?: is|(?:, {name})* and {name} are) {_NOT_EXPECTED}(?: in gw{gameweek})?"
+        rf"|{name} \({_NOT_EXPECTED}(?:, tough run)?\)"
+        rf"|{name} \(tough run\)"
+    )
+    backed = {leaf.owner for leaf in pool.leaves if _says_not_expected(leaf)} - {None}
+    start = len(_FLAGGED) if without_names.startswith(_FLAGGED) else 0
+    for part in without_names[start:].removesuffix(".").split("; "):
+        end = start + len(part)
+        if not shape.fullmatch(part):
+            return text
+        if _NOT_EXPECTED in part and not all(
+            player.ids & backed for player in players if start <= player.offset < end
+        ):
+            return text
+        start = end + len("; ")
+    return re.sub(_NOT_EXPECTED, "\0" * len(_NOT_EXPECTED), text, flags=re.IGNORECASE)
+
+
 # ------------------------------------------------------------------- claim words (R9)
 
 
@@ -728,8 +785,11 @@ _FREE_HIT = next(chip for chip, code in _CHIPS if code == "freehit")
 _SQUAD_GAMEWEEKS = ("/squad_as_of_gameweek", "/squad_from_gameweek")
 # Before "played Free Hit" these deny it or only suppose it. A true sentence that holds one for
 # another reason is rejected too: that costs one correction, and passing a denial would be wrong.
+# "Should you have", or "Had" with a name where the sentence begins, supposes it without an "if".
 _NOT_ASSERTED = re.compile(
-    r"\b(?:not|cannot|never|no|neither|nor|if|unless|whether|had you|without having)\b|n't\b",
+    r"\b(?:not|cannot|never|no|neither|nor|if|unless|whether|without having"
+    r"|suppose|supposing|assuming|imagine)\b|n't\b"
+    r"|\b(?:should|had|were) (?:you|he|she|they|your|the)\b|^\W*(?:should|had|were)\b",
     re.IGNORECASE,
 )
 _QUESTION = re.compile(r"\?[\"'\u201d)\]]*$")
@@ -977,7 +1037,10 @@ def _sentence(
 
     yield from _shape(sentence, without_names)
     yield from _references(sentence, payload)
-    yield from _banned(sentence, text, leaves, pool)
+    unbacked = _without_backed_status(
+        sentence, text, without_names, players, pool, payload["gameweek"]
+    )
+    yield from _banned(sentence, unbacked, leaves, pool)
     if sentence.kind == "general":
         yield from _general(sentence, text, players, teams)
         return

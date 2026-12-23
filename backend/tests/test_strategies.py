@@ -35,7 +35,7 @@ from app.models import (
     Position,
     Team,
 )
-from app.report.facts import SquadFacts
+from app.report.facts import SquadFacts, _next_three, report_counts
 from app.strategies import (
     REGISTRY,
     DataNeed,
@@ -1242,6 +1242,17 @@ def test_chips_are_named_as_on_the_web() -> None:
     on_the_web = dict(re.findall(r'"?(\w+)"?: "([^"]+)"', record))
     assert {chip.value: name for chip, name in CHIP_NAMES.items()} == on_the_web == CHIP_WORDS
     assert set(CHIP_NAMES) == set(ChipName)
+
+
+def test_a_tough_run_is_judged_by_as_many_gameweeks_as_on_the_web() -> None:
+    screen = (
+        Path(__file__).parents[2] / "frontend/src/components/strategies/differentials-facts.tsx"
+    )
+    [on_the_web] = re.findall(r"^const TOUGH_WINDOW = (\d+);$", screen.read_text("utf-8"), re.M)
+    haaland = squad().players["411"].fixtures
+    judged = {fixture.gameweek for fixture in _next_three(haaland, GW)}
+    assert len({fixture.gameweek for fixture in haaland}) > len(judged)
+    assert int(on_the_web) == len(judged) == report_counts(squad()).windows.short
 
 
 def test_the_leaf_check_wants_the_cited_chip_and_no_code() -> None:
