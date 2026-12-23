@@ -22,12 +22,14 @@ from app.fpl_client import (
     Pick,
     StandingsResult,
 )
+from app.gameweeks import missing_earlier_squad, read_stored_chips
 from app.ingest import GameweekNotLive, StandingsNotStored
 from app.ingest.lineup import deadline_lineup
 from app.ingest.reference import current_event
 from app.ingest.runs import RunFailed, create_run, execute_run, known_values, utc_now
 from app.ingest.squads import gameweek_row, read_positions, store_picks
 from app.models import (
+    ChipName,
     GameweekPick,
     IngestionRun,
     LeagueEligibility,
@@ -46,6 +48,7 @@ NO_PICKS = "no_picks"  # FPL has none for the entry
 SUBSTITUTED = "substituted"
 NOTHING_STORED = "no picks of any other entry could be stored: "
 TRIED_BEFORE = "they failed earlier"
+EARLIER_SQUAD_MAX_REQUESTS = 2  # for one rival in one run
 FAILURES_IN_A_ROW = 3  # then FPL is taken to be down, and the rest is not asked for
 
 
@@ -119,6 +122,9 @@ class LeaguePass:
     failed: set[int] = field(default_factory=set[int])  # entries, not tried again
     restored: set[int] = field(default_factory=set[int])  # entries, stored with `force`
     refused_for_good: set[int] = field(default_factory=set[int])  # entries, of the failed ones
+    # Entries whose squad from before a Free Hit could not be read, not asked for again.
+    no_earlier_squad: set[int] = field(default_factory=set[int])
+    fpl_is_down: bool = False  # so no earlier squad is asked for any more
     created: set[UUID] = field(default_factory=set[UUID])  # the ids of the runs, open ones too
 
 
@@ -205,7 +211,8 @@ async def ingest_league(
     fail or are restored here are added.
 
     FPL sends the standings of today only. For a gameweek before the current one the stored ones
-    are used, and never changed.
+    are used, and never changed. For the current one, the squad that FPL has given back to a rival
+    after a Free Hit is fetched too; whether that succeeds does not change how the run ends.
 
     `session` comes from `open_session` and has nothing pending; my own entry is stored. Raises
     `GameweekNotLive`, `StandingsNotStored`, `RunInProgress`, or `ValueError` for a league that is
@@ -294,6 +301,11 @@ async def ingest_league(
             failed.append(rival)
             tried_before.add(rival)
 
+        if failures_in_a_row == FAILURES_IN_A_ROW:
+            this_pass.fpl_is_down = True
+        if members is None:
+            await _fetch_earlier_squads(session, client, gw, rivals, this_pass)
+
         run.failed_entry_ids = failed
         if not failed:
             return RunStatus.complete
@@ -323,6 +335,105 @@ async def ingest_league(
             computed_at=now().replace(microsecond=0),
         )
         await session.commit()
+
+
+# --- After a rival's Free Hit ---
+
+
+async def read_rivals_to_restore(session: AsyncSession, gw: int) -> list[int]:
+    """The rivals of any eligible league who played Free Hit and whose squad before is missing."""
+    found = await session.exec(
+        select(LeagueEntry.manager_id)
+        .join(MiniLeague, col(MiniLeague.id) == LeagueEntry.league_id)
+        .join(Manager, col(Manager.id) == LeagueEntry.manager_id)
+        .where(
+            LeagueEntry.gameweek == gw,
+            MiniLeague.eligibility == LeagueEligibility.eligible,
+            col(Manager.is_me).is_(False),
+        )
+        .distinct()
+    )
+    rivals = sorted(found)
+    chips = await read_stored_chips(session, rivals, gw)
+    return [rival for rival in rivals if missing_earlier_squad(chips.get(rival, {}), gw)]
+
+
+async def restore_earlier_squads(
+    session: AsyncSession,
+    client: FplClient,
+    gw: int,
+    *,
+    now: Callable[[], datetime] = utc_now,
+    created: set[UUID] | None = None,
+) -> IngestionRun:
+    """One run for the squads that rivals had before a Free Hit in `gw`, and for nothing else.
+
+    It is a league run without a league, so no league reads its outcome as its own: complete when
+    none is missing any more, partial when some still are, and failed when none could be stored.
+    Raises `RunInProgress`.
+    """
+    run = await create_run(
+        session, RunKind.league, target_id=None, gameweek=gw, now=now(), created=created
+    )
+
+    async def work() -> RunStatus:
+        rivals = await read_rivals_to_restore(session, gw)
+        stored, reason = await _fetch_earlier_squads(session, client, gw, rivals, LeaguePass())
+        left = await read_rivals_to_restore(session, gw)
+        if not left:
+            return RunStatus.complete
+        if stored:
+            return RunStatus.partial
+        raise RunFailed(
+            f"the squads of {len(left)} rivals before their Free Hit of gameweek {gw} "
+            f"could not be read: {reason}"
+        )
+
+    return await execute_run(session, client, run, work, now=now)
+
+
+async def _fetch_earlier_squads(
+    session: AsyncSession,
+    client: FplClient,
+    gw: int,
+    rivals: Iterable[int],
+    this_pass: LeaguePass,
+) -> tuple[int, str | None]:
+    """Store the missing squads that a Free Hit in `gw` gave back to `rivals`.
+
+    Returns how many were stored, and why the last of the others was not. A failure is logged,
+    never raised, and `this_pass` remembers it. An outage ends it for the whole pass; a rival
+    without a squad, or with an impossible one, does not.
+    """
+    if this_pass.fpl_is_down:
+        return 0, None
+    rivals = [rival for rival in rivals if rival not in this_pass.no_earlier_squad]
+    chips = await read_stored_chips(session, rivals, gw)
+    stored, reason = 0, None
+    for rival in rivals:
+        theirs = chips.get(rival, {})
+        for _ in range(EARLIER_SQUAD_MAX_REQUESTS):
+            missing = missing_earlier_squad(theirs, gw)
+            if missing is None:
+                break
+            try:
+                picks = await client.get_entry_picks(rival, missing)
+                # That gameweek has finished, so FPL has made its substitutions.
+                lineup = deadline_lineup(picks, await read_positions(session, picks))
+                await _store_rival(session, rival, missing, picks, lineup)
+                await session.commit()
+            except (FplError, RunFailed) as error:
+                reason = NO_PICKS if isinstance(error, FplNotFound) else str(error)
+                message = "earlier_squad: gameweek %s entry %s: %s"
+                logger.warning(message, missing, rival, reason)
+                this_pass.no_earlier_squad.add(rival)
+                if isinstance(error, FplError) and not isinstance(error, FplNotFound):
+                    this_pass.fpl_is_down = True
+                    return stored, reason
+                break
+            stored += 1
+            theirs[missing] = None if picks.active_chip is None else ChipName(picks.active_chip)
+    return stored, reason
 
 
 def _finished(gw: int) -> str:

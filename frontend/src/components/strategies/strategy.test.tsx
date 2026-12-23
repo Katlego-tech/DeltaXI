@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { CaptainOption, CurrentCaptain } from "@/lib/api";
+import type { CaptainOption, CurrentCaptain, RivalFreeHits, TemplateLeagueFacts } from "@/lib/api";
 import { upstreamDown } from "@/test/leagues";
 import { afterFreeHit, GIVEN_BACK } from "@/test/free-hit";
 import { apiError, reads } from "@/test/render";
@@ -32,6 +32,20 @@ const bar = (row: HTMLElement) => row.querySelector<HTMLElement>("[data-bar]")!;
 const share = (row: HTMLElement) => Number(bar(row).style.getPropertyValue("--share"));
 const valueIn = (region: HTMLElement, label: string) =>
   within(region).getByText(label, { selector: "dt" }).parentElement!.querySelector("dd")!;
+
+// INVENTED: rivals of the invented leagues who played Free Hit in GW12.
+const played = (earlier_squads: number, free_hit_squads: number): RivalFreeHits => ({
+  chip: "freehit", gameweek: 12, earlier_squads, free_hit_squads,
+});
+const ONE_BACK = "1 rival played Free Hit in GW12: counted with the squad FPL has given back";
+const NOT_STORED =
+  "2 rivals played Free Hit in GW12: their earlier squad is not stored, so the Free Hit squad is counted";
+const BOTH =
+  "3 rivals played Free Hit in GW12: 2 counted with the squad FPL has given back, " +
+  "1 with the Free Hit squad (earlier squad not stored)";
+const pointersOf = (element: HTMLElement) => element.dataset.fact!.split(" ");
+const toldAt = (league: string) =>
+  ["chip", "gameweek", "earlier_squads", "free_hit_squads"].map((field) => `${league}/rival_free_hits/${field}`);
 
 describe("the head", () => {
   it("names the strategy, the gameweek, the squad and the time, and leads back to the list", async () => {
@@ -233,6 +247,21 @@ describe("captaincy", () => {
     expect(inRow.dataset.fact).toMatch(/^\/strategies\/captaincy\/facts\/options\/\d+\/leagues\/1\/league_id$/);
   });
 
+  it("says under the table and in the column's title that rivals played Free Hit", async () => {
+    const body = withLeagues("complete", "complete", "complete");
+    const leagues = [played(1, 0), null, played(2, 1)].map((rival_free_hits, i) => ({ league_id: 9001 + i, rival_free_hits }));
+    await showStrategy({ ...body, facts: { ...body.facts, leagues } }, leagueNames);
+    const first = await screen.findByText(`Invented league 9001: ${ONE_BACK}`);
+    expect(first).toHaveClass("text-muted-foreground");
+    expect(pointersOf(first)).toEqual(toldAt("/strategies/captaincy/facts/leagues/0"));
+    expect(screen.getByText(`Invented league 9003: ${BOTH}`)).toBeVisible();
+    expect(screen.getAllByText(/played Free Hit/)).toHaveLength(2);
+    const header = screen.getByRole("columnheader", { name: /^Invented league 9001/ });
+    expect(within(header).getByTitle(`Invented league 9001. ${ONE_BACK}`)).toHaveTextContent(/^Invented league 9001$/);
+    expect(within(table(OPTIONS)).queryByText(/played Free Hit/)).not.toBeInTheDocument();
+    expect(within(table(OPTIONS)).getAllByTitle("Invented league 9002")).not.toHaveLength(0);
+  });
+
   it("goes by the ID of a league while the list of names is not there, or is without it", async () => {
     const { unmount } = await showStrategy(withLeagues("complete"));
     expect(headersOf(OPTIONS).slice(7)).toEqual(["League 9001 ML-EO"]);
@@ -316,13 +345,17 @@ describe("template players", () => {
   it("has a short list for each league", async () => {
     // INVENTED league figures.
     const isak = { element_id: 379, web_name: "Isak", team_short_name: "LIV", ml_own_pct: "50.00", status: "a" as const };
-    const league = {
+    const league: TemplateLeagueFacts = {
       league_id: 9002, league_status: "partial" as const, n_entries: 2, expected_entries: 3,
-      threshold: "25.0", pool_size: 4, owned_count: 3, lacking_count: 1, lacking: [isak],
+      threshold: "25.0", pool_size: 4, owned_count: 3, lacking_count: 1, lacking: [isak], rival_free_hits: null,
     };
     const complete = { ...league, league_id: 9001, league_status: "complete" as const, expected_entries: 2, lacking: [], lacking_count: 0, owned_count: 4 };
-    await showStrategy(withFacts(templateExample, { leagues: [complete, league] }));
+    await showStrategy(withFacts(templateExample, { leagues: [complete, { ...league, rival_free_hits: played(0, 2) }] }));
     const partial = section("League 9002");
+    const note = within(partial).getByText(NOT_STORED);
+    expect(note).toHaveClass("text-muted-foreground");
+    expect(pointersOf(note)).toEqual(toldAt("/strategies/template/facts/leagues/1"));
+    expect(section("League 9001")).not.toHaveTextContent("Free Hit");
     expect(partial).toHaveTextContent("You own 3 of 4 players with at least 25.0% ML-Own.");
     expect(within(partial).getByText(reads("Computed over 2 of 3 entries."))).toHaveClass("text-notice");
     expect(within(partial).getByRole("listitem")).toHaveTextContent("Isak LIV 50.00%");
@@ -335,7 +368,7 @@ describe("template players", () => {
     // INVENTED league figures.
     const leagues = [9001, 9002, 9003].map((league_id) => ({
       league_id, league_status: "complete" as const, n_entries: 2, expected_entries: 2,
-      threshold: "25.0", pool_size: 4, owned_count: 4, lacking_count: 0, lacking: [],
+      threshold: "25.0", pool_size: 4, owned_count: 4, lacking_count: 0, lacking: [], rival_free_hits: null,
     }));
     await showStrategy(withFacts(templateExample, { leagues }), leagueNames);
     await screen.findByRole("region", { name: "Invented league 9001" });
@@ -462,9 +495,9 @@ describe("chip timing", () => {
     await showStrategy(chipsExample);
     expect(headersOf(TABLE)).toEqual(["Chip", "Can be played", "Gameweeks left"]);
     expect(rowsOf(TABLE).map((row) => row.textContent)).toEqual([
-      "Triple captainCan be playedGW1 to GW19Gameweeks left7",
-      "Bench boostCan be playedGW1 to GW19Gameweeks left7",
-      "Free hitCan be playedGW2 to GW19Gameweeks left7",
+      "Triple CaptainCan be playedGW1 to GW19Gameweeks left7",
+      "Bench BoostCan be playedGW1 to GW19Gameweeks left7",
+      "Free HitCan be playedGW2 to GW19Gameweeks left7",
       "WildcardCan be playedGW2 to GW19Gameweeks left7",
     ]);
   });
@@ -508,6 +541,16 @@ describe("chip timing", () => {
 });
 
 describe("mini-league tactics", () => {
+  it("says how the rivals who played Free Hit are counted", async () => {
+    const { unmount } = await showStrategy(withFacts(leagueExample, { rival_free_hits: played(2, 1) }));
+    const note = screen.getByText(BOTH);
+    expect(note).toHaveClass("text-muted-foreground");
+    expect(pointersOf(note)).toEqual(toldAt("/strategies/minileague/facts"));
+    unmount();
+    await showStrategy(leagueExample);
+    expect(screen.queryByText(/played Free Hit/)).not.toBeInTheDocument();
+  });
+
   const gap = () => section("The gap");
 
   it("shows the gap and what it asks of each gameweek", async () => {

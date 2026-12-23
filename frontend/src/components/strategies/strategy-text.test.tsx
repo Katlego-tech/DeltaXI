@@ -158,7 +158,7 @@ describe("facts of every strategy", () => {
   const partialLeague = withFacts(leagueExample, { league_status: "partial", n_entries: 2, expected_entries: 3 });
   const league = {
     league_id: 9002, league_status: "partial" as const, n_entries: 2, expected_entries: 3, threshold: "30.0",
-    pool_size: 12, owned_count: 12, lacking_count: 0, lacking: [],
+    pool_size: 12, owned_count: 12, lacking_count: 0, lacking: [], rival_free_hits: null,
   };
   const templateLeague = withFacts(templateExample, { leagues: [league] });
 

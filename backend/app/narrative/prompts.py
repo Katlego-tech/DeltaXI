@@ -11,7 +11,7 @@ from typing import Any
 
 from app.narrative.grounding import GroundingViolation
 
-PROMPT_VERSION = "4"
+PROMPT_VERSION = "5"
 MAX_PROBLEMS_SHOWN = 10
 
 SYSTEM_PROMPT = (
@@ -76,8 +76,15 @@ SYSTEM_PROMPT = (
     'squad_as_of_gameweek and FPL has given the earlier squad back. Say it only as "played '
     'Free Hit in GW<squad_as_of_gameweek>", in a sentence that cites both fields and names no '
     "gameweek other than those two. Say nothing else about a Free Hit unless you cite the chips "
-    "facts. Mention a different gameweek "
-    "only when it is the gameweek value of a fixture or fact you cite.\n"
+    "facts. The exception is rival_free_hits in a league's facts, about rivals who played Free "
+    "Hit: cite its chip and gameweek, and write earlier_squads (rivals counted with the squad FPL "
+    "has given back) or free_hit_squads (rivals counted with their Free Hit squad) as they are, "
+    "never their sum. Mention a different gameweek "
+    "only when it is the gameweek value of a fixture or fact you cite. Say that a player is not "
+    'expected to play only as "<web_name> is not expected to play", or for several players as '
+    '"<web_name>, <web_name> and <web_name> are not expected to play", with nothing added, '
+    "in a sentence that says nothing else or only more of the same after a semicolon. Cite the "
+    "status or the not_expected_to_play flag of each player you name in it.\n"
     "6. Teams: write the three-letter short name exactly as in the facts (for example LEE). "
     "Players: write the web_name exactly as in the facts.\n"
     "7. Predictions: ep_next is FPL's own expected-points figure, not yours. Whenever you cite "

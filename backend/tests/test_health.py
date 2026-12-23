@@ -54,6 +54,7 @@ def add_run(
     started_at: datetime,
     *,
     error: str | None = None,
+    target_id: int | None = None,
 ) -> datetime:
     """Store a run that took 30 s (or is still going) and return its finish time."""
     finished_at = started_at + timedelta(seconds=30)
@@ -61,6 +62,7 @@ def add_run(
     session.add(
         IngestionRun(
             kind=kind,
+            target_id=target_id,
             status=status,
             started_at=started_at,
             finished_at=finished_at if ended else None,
@@ -216,7 +218,7 @@ async def test_refresh_reports_the_runs(environment: pytest.MonkeyPatch, session
     add_run(session, RunKind.entry, RunStatus.complete, start)
     entry_ok = add_run(session, RunKind.entry, RunStatus.complete, start + hour)
     add_run(session, RunKind.entry, RunStatus.running, start + 2 * hour)
-    league_partial = add_run(session, RunKind.league, RunStatus.partial, start)
+    league_partial = add_run(session, RunKind.league, RunStatus.partial, start, target_id=9001)
 
     body = (await get_health()).json()
     assert body["refresh"] == {
@@ -241,6 +243,27 @@ async def test_refresh_reports_the_runs(environment: pytest.MonkeyPatch, session
     }
     # A failed run alone does not make health stale: only the upstream flag does.
     assert body["status"] == "complete"
+
+
+@pytest.mark.parametrize(
+    ("of_leagues", "of_heal"),
+    [(RunStatus.complete, RunStatus.failed), (RunStatus.failed, RunStatus.complete)],
+)
+async def test_the_league_refresh_is_about_leagues_and_not_about_rivals_squads(
+    environment: pytest.MonkeyPatch, session: Session, of_leagues: RunStatus, of_heal: RunStatus
+) -> None:
+    """A run for the squads that Free Hits gave back to rivals has no league as its target."""
+    start = now() - timedelta(hours=5)
+    error = "FPL unavailable" if of_leagues == RunStatus.failed else None
+    ended = add_run(session, RunKind.league, of_leagues, start, error=error, target_id=9001)
+    other = "no squad" if of_heal == RunStatus.failed else None
+    add_run(session, RunKind.league, of_heal, start + timedelta(hours=1), error=other)
+    assert (await get_health()).json()["refresh"]["league"] == {
+        "last_success_at": iso(ended) if of_leagues == RunStatus.complete else None,
+        "last_run_status": of_leagues,
+        "last_run_at": iso(ended),
+        "last_error": error,
+    }
 
 
 async def test_upstream_down_is_stale_since_the_oldest_last_success(

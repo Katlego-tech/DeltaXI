@@ -112,14 +112,14 @@ The cost in requests of one full refresh:
 
 - 2 for players, teams, gameweeks and fixtures
 - 4 for your own squad, the first time in a gameweek, or 5 after a Free Hit if the squad FPL gives back is not stored yet
-- for each league, one per page of standings and one per other member whose squad is not stored yet
+- for each league, one per page of standings and one per other member whose squad is not stored yet, plus one or two for a member who played Free Hit if the squad FPL gives back to them is not stored yet
 
 For example, a league of 80 takes 81 requests: 2 pages of standings and 79 squads. While the scheduler waits for FPL to show the squads after a deadline, each check is one more request.
 
 ## Things worth knowing
 
 - Squads are as of the last deadline. Transfers made since then are not visible in the public API.
-- After a gameweek in which you played Free Hit, the report and the strategies use the squad FPL gives back: the one from your last gameweek without a Free Hit, with the bank and team value of that deadline. The report and strategy pages say so. The league screens still show the Free Hit squad you fielded in that gameweek, and a rival who played Free Hit is shown with their Free Hit squad.
+- After a gameweek in which you played Free Hit, the report and the strategies use the squad FPL gives back: the one from your last gameweek without a Free Hit, with the bank and team value of that deadline. The report and strategy pages say so. In the league parts of the strategies, a rival who played Free Hit is counted the same way; if their earlier squad is not stored, their Free Hit squad is counted and the page says so. The league screens still show the squads that were fielded in that gameweek, Free Hit squads included.
 - Rival squads are read after the deadline. Once a gameweek has finished, or FPL has made its automatic substitutions, they are refused unless you use `--force`. It rebuilds each deadline lineup from FPL's list of substitutions.
 - The sale price is computed by DeltaXI from FPL's sell-on rule. It is not a figure FPL publishes.
 - If you joined after gameweek 1, the purchase and sale price of players you have held since you joined are unknown, and are left empty.

@@ -80,9 +80,9 @@ describe("the two entries", () => {
 
   it.each<[ChipName, string]>([
     ["wildcard", "Wildcard played"],
-    ["freehit", "Free hit played"],
-    ["bboost", "Bench boost played"],
-    ["3xc", "Triple captain played"],
+    ["freehit", "Free Hit played"],
+    ["bboost", "Bench Boost played"],
+    ["3xc", "Triple Captain played"],
   ])("names the chip %s on the side that played it", async (active_chip, words) => {
     await showSquads({ ...squadExample, rival: { ...squadExample.rival, active_chip } });
     expect(screen.getByText(`Invented manager B, rank 1, 702 points. ${words}`)).toBeVisible();
@@ -129,7 +129,7 @@ describe("the squads", () => {
 
   it("marks a triple captain", async () => {
     await showSquads(withRivalPick("P16", { multiplier: 3 }));
-    expect(within(row(theirs(), "P16")).getByRole("img", { name: "Triple captain" })).toHaveTextContent("TC");
+    expect(within(row(theirs(), "P16")).getByRole("img", { name: "Triple Captain" })).toHaveTextContent("TC");
     expect(within(row(theirs(), "P16")).getByText("×3")).toBeInTheDocument();
   });
 

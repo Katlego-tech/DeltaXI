@@ -115,7 +115,7 @@ async function checkReport(page: Page) {
   await expect(rowsIn(squad)).toHaveCount(15);
   await expect(rowsIn(groupIn(squad, "Starting XI"))).toHaveCount(11);
   await expect(rowsIn(groupIn(squad, "Bench"))).toHaveCount(4);
-  await expect(squad.getByRole("img", { name: /^(Captain|Triple captain)$/ })).toHaveCount(1);
+  await expect(squad.getByRole("img", { name: /^(Captain|Triple Captain)$/ })).toHaveCount(1);
   await expect(squad.getByRole("img", { name: "Vice-captain", exact: true })).toHaveCount(1);
   return squad;
 }

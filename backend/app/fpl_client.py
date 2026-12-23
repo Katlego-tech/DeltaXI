@@ -346,7 +346,16 @@ class FplClient:
 
     async def get_entry_picks(self, entry_id: int, gameweek: int) -> EntryPicksResponse:
         path = f"entry/{entry_id}/event/{gameweek}/picks/"
-        return await self._send(path, EntryPicksResponse.model_validate_json)
+
+        def parse(body: bytes) -> EntryPicksResponse:
+            answer = EntryPicksResponse.model_validate_json(body)
+            sent = answer.entry_history.event
+            if sent != gameweek:
+                reason = f"FPL sent gameweek {sent} instead of {gameweek}"
+                raise FplBadResponse(BASE_URL + path, reason)
+            return answer
+
+        return await self._send(path, parse)
 
     async def get_entry_transfers(self, entry_id: int) -> list[TransferRecord]:
         path = f"entry/{entry_id}/transfers/"

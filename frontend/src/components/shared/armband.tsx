@@ -11,7 +11,7 @@ export function Armband({ is_captain, is_vice_captain, multiplier, at }: Armband
   const [letters, words] = !is_captain
     ? ["V", "Vice-captain"]
     : multiplier === 3
-      ? ["TC", "Triple captain"]
+      ? ["TC", "Triple Captain"]
       : ["C", "Captain"];
   return (
     <span data-fact={`${at}/${is_captain ? "is_captain" : "is_vice_captain"}`} className="inline-flex rounded-full">

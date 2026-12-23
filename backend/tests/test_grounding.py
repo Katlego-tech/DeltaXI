@@ -28,6 +28,7 @@ from app.narrative.grounding import (
     GroundingViolation,
     validate,
 )
+from app.narrative.prompts import SYSTEM_PROMPT
 from app.narrative.strategy_explainer import strategy_payload
 from app.strategies._common import NOT_EXPECTED_TO_PLAY
 
@@ -969,6 +970,49 @@ def test_r9_a_free_hit_without_its_gameweek_is_not_backed() -> None:
     assert R9_FREE_HIT in check(specific(text, AS_OF, FROM), GW16_FREE_HIT)
 
 
+RIVAL_FREE_HITS = f"{TEMPLATE}/facts/leagues/0/rival_free_hits"
+FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS, FREE_HIT_SQUADS = (
+    f"{RIVAL_FREE_HITS}/{field}"
+    for field in ("chip", "gameweek", "earlier_squads", "free_hit_squads")
+)
+BACK = "3 of your rivals played Free Hit in GW12, and the squad FPL has given back is counted."
+SOME = (  # the words of the verdict
+    "Some of your rivals played Free Hit in GW12: the squad FPL has given back is counted for 3, "
+    "and for 2 more it is not stored, so the Free Hit squad is counted."
+)
+NOT_STORED = "2 of your rivals played Free Hit in GW12, so their Free Hit squad is counted."
+
+
+@pytest.mark.parametrize(
+    ("text", "refs", "expected"),
+    [
+        (BACK, (FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS), []),
+        (NOT_STORED, (FREE_HIT_CHIP, FREE_HIT_WEEK, FREE_HIT_SQUADS), []),
+        (SOME, (FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS, FREE_HIT_SQUADS), []),
+        (BACK, (FREE_HIT_WEEK, EARLIER_SQUADS), [("R9", "free hit")]),
+        (BACK, (FREE_HIT_CHIP, FREE_HIT_WEEK, FREE_HIT_SQUADS), [("R6", "3")]),
+        (BACK.replace("3", "4"), (FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS), [("R6", "4")]),
+        (BACK.replace("12", "11"), (FREE_HIT_CHIP, EARLIER_SQUADS), [("R7", "gw11")]),
+        # The sum of the two counts is no fact.
+        (
+            BACK.replace("3", "5"),
+            (FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS, FREE_HIT_SQUADS),
+            [("R6", "5")],
+        ),
+    ],
+)
+def test_a_rivals_free_hit_is_backed_by_its_chip_and_its_count(
+    text: str, refs: tuple[str, ...], expected: Found
+) -> None:
+    """INVENTED: a league in which 5 rivals played Free Hit in GW12."""
+    told = {"chip": "freehit", "gameweek": 12, "earlier_squads": 3, "free_hit_squads": 2}
+    leagues = [{"league_id": 9001, "rival_free_hits": told}]
+    payload = edited(STRATEGY_PAYLOAD, f"{TEMPLATE}/facts/leagues", leagues)
+    output = good_strategy() | {"application": [specific(text, *refs)] * 2}
+    violations = check_strategy(output, payload)
+    assert [(v.rule, token(v)) for v in violations if v.sentence_index == 2] == expected
+
+
 def test_r9_a_free_hit_needs_the_two_pointers_themselves() -> None:
     text = "You played Free Hit in GW12, so this is your GW11 squad."
     payload = edited(AFTER_FREE_HIT, "/squad/squad_as_of_gameweek", 12)
@@ -1084,6 +1128,27 @@ def test_r8_not_expected_to_play_is_backed_by_the_players_status(
     text: str, refs: list[str]
 ) -> None:
     assert check(specific(text, *refs)) == []
+
+
+def test_r8_accepts_the_sentence_as_the_prompt_words_it() -> None:
+    several = re.search(r'"(<web_name>, <web_name> and <web_name> are not [^"]+)"', SYSTEM_PROMPT)
+    one = re.search(r'"(<web_name> is not expected [^"]+)"', SYSTEM_PROMPT)
+    assert one is not None and several is not None
+    payload = edited(PAYLOAD, f"{HAALAND}/status", "i")
+    statuses = [f"{HAALAND}/status", TARKOWSKI_STATUS, PEDRO_STATUS]
+    alone = one[1].replace("<web_name>", "Tarkowski")
+    assert check(specific(f"{alone}.", TARKOWSKI_STATUS), payload) == []
+    more = f"{alone}; {one[1].replace('<web_name>', 'Haaland')}."
+    assert check(specific(more, TARKOWSKI_STATUS, f"{HAALAND}/status"), payload) == []
+    other = f"{alone}; Haaland has form 3.8."  # what the prompt rules out
+    assert check(specific(other, TARKOWSKI_STATUS, FORM), payload) == [R8_PLAY]
+    together = several[1]
+    for name in ("Haaland", "Tarkowski", "João Pedro"):
+        together = together.replace("<web_name>", name, 1)
+    assert check(specific(f"{together}.", *statuses), payload) == []
+    # The flag of the differentials strategy, in place of a status.
+    flagged = one[1].replace("<web_name>", "Alysson")
+    assert check_differentials(specific(f"{flagged}.", ALYSSON_FLAG)) == []
 
 
 @pytest.mark.parametrize("status", ["i", "s", "u", "n", "a", "d"])
@@ -1441,8 +1506,8 @@ def chips_payload() -> Json:
                 "verdict": {
                     "strategy_id": "chips",
                     "outcome": "on_track",
-                    "summary": "You have 4 chips available: Triple captain, Bench boost, "
-                    "Free hit, Wildcard.",
+                    "summary": "You have 4 chips available: Triple Captain, Bench Boost, "
+                    "Free Hit, Wildcard.",
                     "fact_refs": [f"{facts}/{ref}" for ref in refs],
                 },
             }
@@ -1470,12 +1535,12 @@ def test_a_chip_name_in_a_verdict_needs_its_own_code() -> None:
     """The words of the summary do not back a chip; the cited code does."""
     names = "/strategies/chips/facts/chips_available/0/name"
     payload = edited(chips_payload(), names, "wildcard")
-    sentence = specific("Triple captain is 1 of your 4 chips.", CHIPS_SUMMARY)
+    sentence = specific("Triple Captain is 1 of your 4 chips.", CHIPS_SUMMARY)
     assert ("R9", "triple captain") in check_chips(sentence, payload)
 
 
 def test_r9_a_chip_name_in_cited_text_does_not_back_the_captain() -> None:
-    """The Triple captain of the chips verdict says nothing about who wears the armband."""
+    """The Triple Captain of the chips verdict says nothing about who wears the armband."""
     captain = specific("Haaland is your captain, with form 3.8.", CHIPS_SUMMARY, FORM)
     assert check_chips(captain) == [("R9", "captain")]
 

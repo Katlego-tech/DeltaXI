@@ -817,7 +817,7 @@ def _tells_of_the_free_hit(sentence: Sentence, text: str, payload: Mapping[str, 
 
 
 def _without_chips(text: str) -> str:
-    """The Triple captain of a cited text says nothing about the captain."""
+    """The Triple Captain of a cited text says nothing about the captain."""
     for chip, _ in _CHIPS:
         text = chip.sub(lambda match: "\0" * len(match[0]), text)
     return text

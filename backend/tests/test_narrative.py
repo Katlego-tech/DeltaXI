@@ -202,18 +202,33 @@ def test_input_hash_covers_the_payload_the_prompt_version_and_the_model(
 
 
 def test_system_prompt_is_the_designs() -> None:
-    assert (len(prompts.SYSTEM_PROMPT), len(prompts.SYSTEM_PROMPT.split())) == (6_209, 1_018)
+    assert (len(prompts.SYSTEM_PROMPT), len(prompts.SYSTEM_PROMPT.split())) == (6_854, 1_128)
 
 
 def test_the_prompt_says_which_squad_it_is() -> None:
-    assert prompts.PROMPT_VERSION == "4"
+    assert prompts.PROMPT_VERSION == "5"
     assert (
         "The 15 players are the lineup set at the squad_from_gameweek deadline. When that differs "
         "from squad_as_of_gameweek, the manager played Free Hit in squad_as_of_gameweek and FPL "
         'has given the earlier squad back. Say it only as "played Free Hit in '
         'GW<squad_as_of_gameweek>", in a sentence that cites both fields and names no gameweek '
-        "other than those two. Say nothing else about a Free Hit unless you cite the chips facts."
+        "other than those two. Say nothing else about a Free Hit unless you cite the chips facts. "
+        "The exception is rival_free_hits in a league's facts, about rivals who played Free Hit: "
+        "cite its chip and gameweek, and write earlier_squads (rivals counted with the squad FPL "
+        "has given back) or free_hit_squads (rivals counted with their Free Hit squad) as they "
+        "are, never their sum."
     ) in prompts.SYSTEM_PROMPT
+
+
+def test_the_prompt_gives_the_one_way_to_say_who_is_not_expected_to_play() -> None:
+    [rule] = [line for line in prompts.SYSTEM_PROMPT.splitlines() if line.startswith("5. ")]
+    assert rule.endswith(
+        'Say that a player is not expected to play only as "<web_name> is not expected to play", '
+        'or for several players as "<web_name>, <web_name> and <web_name> are not expected to '
+        'play", with nothing added, in a sentence that says nothing else or only more of the same '
+        "after a semicolon. Cite the status or the not_expected_to_play flag of each player you "
+        "name in it."
+    )
 
 
 # --- What is sent ---

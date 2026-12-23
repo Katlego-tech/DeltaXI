@@ -2,9 +2,9 @@ import type { ChipName, LeagueRef, Position, StrategyId } from "./api";
 
 export const CHIPS: Record<ChipName, string> = {
   wildcard: "Wildcard",
-  freehit: "Free hit",
-  bboost: "Bench boost",
-  "3xc": "Triple captain",
+  freehit: "Free Hit",
+  bboost: "Bench Boost",
+  "3xc": "Triple Captain",
 };
 
 export const POSITIONS: Record<Position, string> = {

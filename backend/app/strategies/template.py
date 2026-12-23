@@ -10,8 +10,10 @@ from app.schemas import PositionName
 from app.strategies import (
     DataNeed,
     FactsModel,
+    LeagueContext,
     NeedsDataFacts,
     PlayerView,
+    RivalFreeHits,
     StrategyContext,
     StrategyFacts,
     Verdict,
@@ -19,7 +21,13 @@ from app.strategies import (
     expect_facts,
     needs_data_verdict,
 )
-from app.strategies._common import name_list, threshold_text
+from app.strategies._common import (
+    leagues_with_metrics,
+    name_list,
+    rival_free_hits_refs,
+    rival_free_hits_text,
+    threshold_text,
+)
 
 # Left the club or not in its squad list. Injured, suspended and doubtful players stay template.
 CANNOT_BE_BOUGHT = frozenset({PlayerStatus.u, PlayerStatus.n})
@@ -53,6 +61,7 @@ class TemplateLeagueFacts(FactsModel):
     owned_count: int
     lacking_count: int
     lacking: list[TemplateLeaguePlayer]
+    rival_free_hits: RivalFreeHits | None = None  # a row from before T058 has none
 
 
 class TemplateFacts(StrategyFacts):
@@ -97,7 +106,6 @@ class Template:
         ]
         owned = [player for player in players if player.squad_slot is not None]
         lacking = [player for player in players if player.squad_slot is None]
-        metrics = [league.metrics for league in ctx.leagues if league.metrics is not None]
         return TemplateFacts(
             strategy_id=self.id,
             gameweek=ctx.gameweek,
@@ -110,8 +118,8 @@ class Template:
             owned=owned,
             lacking=lacking,
             leagues=[
-                _league_facts(league, available, slots, threshold)
-                for league in sorted(metrics, key=lambda league: league.league_id)
+                _league_facts(league, metrics, available, slots, threshold)
+                for league, metrics in leagues_with_metrics(ctx)
             ],
         )
 
@@ -129,6 +137,7 @@ class Template:
 
 
 def _league_facts(
+    league: LeagueContext,
     metrics: LeagueMetrics,
     available: Mapping[int, PlayerView],
     slots: Mapping[int, int],
@@ -164,6 +173,7 @@ def _league_facts(
             )
             for asset in lacking
         ],
+        rival_free_hits=league.rival_free_hits,
     )
 
 
@@ -189,7 +199,7 @@ def _league_text(league: TemplateLeagueFacts) -> str:
     text += "."
     if league.league_status == "partial":
         text += f" Computed over {league.n_entries} of {league.expected_entries} entries (partial)."
-    return text
+    return text + rival_free_hits_text(league.rival_free_hits)
 
 
 def _fact_refs(facts: TemplateFacts) -> Iterator[str]:
@@ -205,3 +215,4 @@ def _fact_refs(facts: TemplateFacts) -> Iterator[str]:
             yield f"{base}/lacking/{index}/ml_own_pct"
         if league.league_status == "partial":
             yield from (f"{base}/n_entries", f"{base}/expected_entries")
+        yield from rival_free_hits_refs(league.rival_free_hits, base)

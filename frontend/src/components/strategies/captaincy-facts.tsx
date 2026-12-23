@@ -4,12 +4,13 @@ import { FixtureRun } from "@/components/shared/fixture-run";
 import { Section } from "@/components/shared/section";
 import { StatusPill } from "@/components/shared/status-pill";
 import { ValueBar } from "@/components/shared/value-bar";
-import type { CaptaincyFacts as Facts, CaptainOption, CurrentCaptain, OwnershipTier } from "@/lib/api";
+import type { CaptaincyFacts as Facts, CaptainOption, CurrentCaptain, OwnershipTier, RivalFreeHits } from "@/lib/api";
 import { tenths } from "@/lib/decimal";
 import { percent } from "@/lib/format";
 import { squadFrom } from "@/lib/squad";
 import { cn } from "@/lib/utils";
 import { type Column, Empty, Fact, FactsTable, PINNED, PlayerCell, ROW } from "./facts-table";
+import { RivalFreeHitsNote, rivalFreeHitsText } from "./rival-free-hits";
 import type { FactsProps } from "./strategy-facts";
 
 const TIERS: Record<OwnershipTier, string> = {
@@ -57,6 +58,7 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
         <LeagueLabel
           league={league}
           name={nameOf(league.league_id)}
+          told={facts.leagues.find(({ league_id }) => league_id === league.league_id)?.rival_free_hits}
           at={options.map((_, row) => `${at}/options/${row}/leagues/${i}`)}
         />
       ),
@@ -89,6 +91,9 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
           <OptionRow key={option.element_id} {...props} option={option} index={i} most={most} />
         ))}
       </FactsTable>
+      {facts.leagues.map(({ league_id, rival_free_hits }, i) => (
+        <RivalFreeHitsNote key={league_id} told={rival_free_hits} at={`${at}/leagues/${i}`} league={nameOf(league_id)} />
+      ))}
       {leagues.length === 0 && (
         <p className="mt-3.5 text-muted-foreground">
           League ownership per option appears here once a private league has been analysed.
@@ -101,16 +106,17 @@ export function CaptaincyFacts(props: FactsProps<Facts>) {
 interface LeagueLabelProps {
   league: CaptainOption["leagues"][number];
   name: string;
+  told?: RivalFreeHits | null;
   /** The pointers of the league, in each option it is shown for. */
   at: string[];
 }
 
-function LeagueLabel({ league: { league_status }, name, at }: LeagueLabelProps) {
+function LeagueLabel({ league: { league_status }, name, told, at }: LeagueLabelProps) {
   const each = (field: string) => at.map((league) => `${league}/${field}`).join(" ");
   return (
     <>
       {/* A long name is cut, so that it cannot widen the table. */}
-      <span data-fact={each("league_id")} title={name} className="line-clamp-2 break-words">
+      <span data-fact={each("league_id")} title={told ? `${name}. ${rivalFreeHitsText(told)}` : name} className="line-clamp-2 break-words">
         {name}
       </span>{" "}
       ML-EO

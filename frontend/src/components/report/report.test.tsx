@@ -26,7 +26,7 @@ describe("the head", () => {
       screen.getByText(reads("Squad as of the GW12 deadline. Transfers since then are not visible to DeltaXI.")),
     ).toBeVisible();
     expect(screen.getByText("Facts built 29 Nov, 19:51 UTC")).toBeVisible();
-    expect(screen.queryByText(/Free Hit|at the GW/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/played Free Hit|at the GW/)).not.toBeInTheDocument();
   });
 
   it("says after a Free Hit that this is the squad FPL gave back", async () => {
@@ -153,7 +153,7 @@ describe("the squad table", () => {
     expect(screen.getAllByRole("img", { name: /captain/i })).toHaveLength(2);
     unmount();
     await showReport(withPlayer(HAALAND, { multiplier: 3 }));
-    expect(within(row("Haaland")).getByRole("img", { name: "Triple captain" })).toHaveTextContent("TC");
+    expect(within(row("Haaland")).getByRole("img", { name: "Triple Captain" })).toHaveTextContent("TC");
   });
 });
 
@@ -275,9 +275,9 @@ describe("the team", () => {
     expect(fact("/squad/overall_rank")).toHaveTextContent("100,000");
     expect(within(fact("/squad/chips_available")).getAllByRole("listitem").map((chip) => chip.textContent)).toEqual([
       "Wildcard",
-      "Free hit",
-      "Bench boost",
-      "Triple captain",
+      "Free Hit",
+      "Bench Boost",
+      "Triple Captain",
     ]);
   });
 

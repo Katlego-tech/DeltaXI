@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, fields, replace
 from decimal import Decimal
 from enum import StrEnum
-from typing import Protocol, Self
+from typing import Literal, Protocol, Self
 
 from pydantic import BaseModel, ConfigDict
 
@@ -79,6 +79,7 @@ class LeagueContext:
     entries: list[LeagueEntry]
     metrics: LeagueMetrics | None = None
     comparison: LeaderComparison | None = None
+    rival_free_hits: RivalFreeHits | None = None
 
 
 @dataclass(frozen=True)
@@ -118,6 +119,15 @@ class NeedsDataFacts(StrategyFacts):
     """Stands in for a strategy's facts when the data it needs has not been ingested."""
 
     missing: list[DataNeed]
+
+
+class RivalFreeHits(FactsModel):
+    """The rivals of one league who played Free Hit in the last gameweek, by the squad counted."""
+
+    chip: Literal["freehit"]  # what a sentence that says "Free Hit" cites
+    gameweek: int
+    earlier_squads: int  # the one FPL has given back
+    free_hit_squads: int  # the Free Hit squad itself: the earlier one is not stored
 
 
 class Verdict(BaseModel, frozen=True):

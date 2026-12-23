@@ -9,11 +9,13 @@ import { integer, multiplier, percent } from "@/lib/format";
 import { leagueHref, type View } from "@/lib/href";
 import { cn } from "@/lib/utils";
 import { Fact, FactsTable, PlayerCell, ROW } from "./facts-table";
+import { RivalFreeHitsNote } from "./rival-free-hits";
 import type { FactsProps } from "./strategy-facts";
 
 export function MiniLeagueFacts(props: FactsProps<Facts>) {
   return (
     <div className="min-w-0 space-y-8">
+      <RivalFreeHitsNote told={props.facts.rival_free_hits} at={props.at} />
       <Gap {...props} />
       <Threats {...props} />
       <Differences {...props} />

@@ -38,7 +38,14 @@ from app.freshness import INGESTED
 from app.gameweeks import current_gameweek
 from app.ingest import RunInProgress
 from app.ingest.entry import read_missing_squad, refresh_entry, restore_squad_before
-from app.ingest.leagues import LeaguePass, discover_leagues, ingest_leagues, is_refused_for_good
+from app.ingest.leagues import (
+    LeaguePass,
+    discover_leagues,
+    ingest_leagues,
+    is_refused_for_good,
+    read_rivals_to_restore,
+    restore_earlier_squads,
+)
 from app.ingest.reference import refresh_reference
 from app.ingest.runs import ACTIVE, fail_interrupted_runs, utc_now
 from app.models import (
@@ -163,6 +170,7 @@ class Scheduler:
             else:
                 await self._restore_squad_if_due(session, me, gameweek, entry_runs)
             await self._ingest_due_leagues(session, me, gameweek)
+            await self._restore_rival_squads_if_due(session, gameweek)
             if just_done:
                 await self._log_an_overrun(session, gameweek)
         if gameweek < LAST_GAMEWEEK:
@@ -347,6 +355,25 @@ class Scheduler:
             now=self._now,
         )
 
+    async def _restore_rival_squads_if_due(self, session: AsyncSession, gameweek: int) -> None:
+        """Fetch the squads that Free Hits gave back to rivals, where a league run could not.
+
+        As with my own squad, nothing waits for it and it never stops for good.
+        """
+        now = self._now()
+        runs = await _read_runs(session, RunKind.league, None, gameweek)
+        if not _may_run(runs, now, afterwards_every=REFERENCE_MAX_AGE):
+            return
+        # The league runs ask too, so this is a retry of the last of them.
+        last_end = await _read_last_league_end(session, gameweek)
+        if last_end is None or now - last_end < RETRY_AFTER:
+            return
+        if not await read_rivals_to_restore(session, gameweek) or not await self._has_bootstrap():
+            return
+        await restore_earlier_squads(
+            session, self._client, gameweek, now=self._now, created=self._own_runs
+        )
+
     def _known_leagues(self, gameweek: int) -> _Leagues:
         if self._leagues.gameweek != gameweek:
             self._leagues = _Leagues(gameweek)
@@ -501,6 +528,14 @@ async def _read_runs(
         .order_by(col(IngestionRun.started_at).desc())
     )
     return runs.all()
+
+
+async def _read_last_league_end(session: AsyncSession, gameweek: int) -> datetime | None:
+    """When the last league run for the gameweek ended, whatever its league and outcome."""
+    ends = select(func.max(IngestionRun.finished_at)).where(
+        IngestionRun.kind == RunKind.league, IngestionRun.gameweek == gameweek
+    )
+    return (await session.exec(ends)).one()
 
 
 async def _read_deadline(session: AsyncSession, gameweek: int) -> datetime:

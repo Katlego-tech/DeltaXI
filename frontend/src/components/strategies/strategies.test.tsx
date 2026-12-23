@@ -17,7 +17,7 @@ describe("the head", () => {
       screen.getByText(reads("Squad as of the GW12 deadline. Transfers since then are not visible to DeltaXI.")),
     ).toBeVisible();
     expect(screen.getByText("Checked 29 Nov, 19:52 UTC")).toBeVisible();
-    expect(screen.queryByText(/Free Hit/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/played Free Hit/)).not.toBeInTheDocument();
   });
 
   it("says after a Free Hit that this is the squad FPL gave back", async () => {
