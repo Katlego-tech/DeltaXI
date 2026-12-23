@@ -16,7 +16,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from test_strategies import ALYSSON, RUDONI, context, dump, judge, squad
+from test_strategies import default_settings as default_settings  # an autouse fixture
 
+from app.models import NarrativeStatus, PlayerStatus, StrategyResult
 from app.narrative import grounding
 from app.narrative.grounding import (
     Catalogue,
@@ -25,6 +28,8 @@ from app.narrative.grounding import (
     GroundingViolation,
     validate,
 )
+from app.narrative.strategy_explainer import strategy_payload
+from app.strategies._common import NOT_EXPECTED_TO_PLAY
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -1007,6 +1012,129 @@ def test_r8_banned_groups(group: str, text: str) -> None:
 )
 def test_r8_near_misses_pass(text: str) -> None:
     assert check(specific(text, FORM)) == []
+
+
+FLAGGED = "/strategies/differentials/facts/players"
+ALYSSON_FLAG, RUDONI_FLAG = f"{FLAGGED}/0/flags/0", f"{FLAGGED}/1/flags/0"
+DIFFERENTIALS_SUMMARY = "/strategies/differentials/verdict/summary"
+R8_PLAY = ("R8", "expected to play")
+TARKOWSKI_STATUS, PEDRO_STATUS = f"{TARKOWSKI}/status", f"{PEDRO}/status"
+
+
+def differentials_payload() -> Json:
+    """The strategy's own facts and verdict. Constructed: Alysson is injured, Rudoni's run tough."""
+    unwell = squad({ALYSSON: {"status": "i"}, RUDONI: {"next3_avg_fdr": "4.00"}})
+    facts, verdict = judge("differentials", context(squad=unwell))
+    result = StrategyResult(
+        manager_id=1,
+        gameweek=facts.gameweek,
+        strategy_id="differentials",
+        facts=dump(facts),
+        verdict=dump(verdict),
+        facts_hash="0" * 64,
+        explanation_status=NarrativeStatus.not_requested,
+        generated_at=unwell.source.bootstrap_fetched_at,
+    )
+    return strategy_payload(result, unwell)
+
+
+def check_differentials(sentence: Json) -> Found:
+    output = good_strategy() | {"strategy_id": "differentials", "application": [sentence] * 2}
+    violations = validate(output, differentials_payload(), CATALOGUE, "strategy", "differentials")
+    return [(v.rule, token(v)) for v in violations if v.sentence_index == 2]
+
+
+def test_r8_the_flagged_words_of_a_verdict_may_be_repeated() -> None:
+    summary = differentials_payload()["strategies"]["differentials"]["verdict"]["summary"]
+    flagged = "Flagged: Alysson (not expected to play); Rudoni (tough run)."
+    assert summary.endswith(f" {flagged}")
+    assert check_differentials(specific(flagged, DIFFERENTIALS_SUMMARY)) == []
+    assert check_differentials(specific(flagged, ALYSSON_FLAG, RUDONI_FLAG)) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "refs"),
+    [
+        ("Tarkowski is not expected to play.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is Not Expected To Play in GW13.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to play, so you could look at others.", [TARKOWSKI_STATUS]),
+        (
+            "Tarkowski and João Pedro are not expected to play.",
+            [TARKOWSKI_STATUS, PEDRO_STATUS],
+        ),
+    ],
+)
+def test_r8_not_expected_to_play_is_backed_by_the_players_status(
+    text: str, refs: list[str]
+) -> None:
+    assert check(specific(text, *refs)) == []
+
+
+@pytest.mark.parametrize("status", ["i", "s", "u", "n", "a", "d"])
+def test_r8_only_the_statuses_the_words_stand_for_back_them(status: str) -> None:
+    payload = edited(PAYLOAD, TARKOWSKI_STATUS, status)
+    sentence = specific("Tarkowski is not expected to play.", TARKOWSKI_STATUS)
+    backed = PlayerStatus(status) in NOT_EXPECTED_TO_PLAY
+    assert check(sentence, payload) == ([] if backed else [R8_PLAY])
+
+
+def test_r8_fpls_own_words_about_the_player_may_be_repeated() -> None:
+    """Constructed: news in these words, on a player whose status says nothing."""
+    news = f"{HAALAND}/news"
+    payload = edited(PAYLOAD, news, "Knock - Not expected to play")
+    assert check(specific("Haaland is not expected to play.", news), payload) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "refs"),
+    [
+        # No cited leaf carries it.
+        ("Tarkowski is not expected to play.", [TARKOWSKI_FORM]),
+        ("Haaland is not expected to play.", [f"{HAALAND}/status"]),
+        # The leaf is about another player.
+        ("Haaland is not expected to play, unlike Tarkowski.", [FORM, TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to play, and nor is Haaland.", [FORM, TARKOWSKI_STATUS]),
+        ("Haaland and Tarkowski are not expected to play.", [FORM, TARKOWSKI_STATUS]),
+        ("Tarkowski is suspended; Haaland is not expected to play.", [FORM, TARKOWSKI_STATUS]),
+        # A real prediction, beside it or made of the same words.
+        ("Tarkowski is not expected to play and will lose his place.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to play and won't keep his place.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to play and he'll lose his place.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to play and could lose his place.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to play and is likely to miss out.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to play and is going to lose out.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to play but is expected to return.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to play again.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to play until the new year.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to play well.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is expected to play.", [TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to start.", [TARKOWSKI_STATUS]),
+    ],
+)
+def test_r8_not_expected_to_play_is_banned_everywhere_else(text: str, refs: list[str]) -> None:
+    assert "R8" in rules(specific(text, *refs))
+
+
+def test_r8_not_expected_to_play_needs_the_flagged_player_named() -> None:
+    """The summary holds the words, but they are about Alysson."""
+    rudoni = specific("Rudoni, at 2.1%, is not expected to play.", DIFFERENTIALS_SUMMARY)
+    assert check_differentials(rudoni) == [R8_PLAY]
+    nobody = specific("Of your 4 differentials, some are not expected to play.", ALYSSON_FLAG)
+    assert R8_PLAY in check_differentials(nobody)
+    tough = specific("Rudoni is not expected to play.", RUDONI_FLAG)
+    assert check_differentials(tough) == [R8_PLAY]
+
+
+def test_r8_not_expected_to_play_in_another_gameweek_is_banned() -> None:
+    later = f"{TARKOWSKI}/fixtures/1/gameweek"
+    sentence = specific("Tarkowski is not expected to play in GW14.", TARKOWSKI_STATUS, later)
+    assert check(sentence) == [R8_PLAY]
+
+
+def test_r8_not_expected_to_play_is_banned_in_a_general_sentence() -> None:
+    assert rules(general("A flagged player is not expected to play.")) == ["R8"]
+    cited = general("Tarkowski is not expected to play.", TARKOWSKI_STATUS)
+    assert "R8" in rules(cited)
 
 
 def test_r8_reports_each_group_once() -> None:
