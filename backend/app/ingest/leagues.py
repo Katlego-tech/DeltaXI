@@ -122,6 +122,9 @@ class LeaguePass:
     failed: set[int] = field(default_factory=set[int])  # entries, not tried again
     restored: set[int] = field(default_factory=set[int])  # entries, stored with `force`
     refused_for_good: set[int] = field(default_factory=set[int])  # entries, of the failed ones
+    # Entries whose squad from before a Free Hit could not be read, not asked for again.
+    no_earlier_squad: set[int] = field(default_factory=set[int])
+    fpl_is_down: bool = False  # so no earlier squad is asked for any more
     created: set[UUID] = field(default_factory=set[UUID])  # the ids of the runs, open ones too
 
 
@@ -298,8 +301,10 @@ async def ingest_league(
             failed.append(rival)
             tried_before.add(rival)
 
-        if members is None and failures_in_a_row < FAILURES_IN_A_ROW:
-            await _fetch_earlier_squads(session, client, gw, rivals)
+        if failures_in_a_row == FAILURES_IN_A_ROW:
+            this_pass.fpl_is_down = True
+        if members is None:
+            await _fetch_earlier_squads(session, client, gw, rivals, this_pass)
 
         run.failed_entry_ids = failed
         if not failed:
@@ -373,7 +378,7 @@ async def restore_earlier_squads(
 
     async def work() -> RunStatus:
         rivals = await read_rivals_to_restore(session, gw)
-        stored, reason = await _fetch_earlier_squads(session, client, gw, rivals)
+        stored, reason = await _fetch_earlier_squads(session, client, gw, rivals, LeaguePass())
         left = await read_rivals_to_restore(session, gw)
         if not left:
             return RunStatus.complete
@@ -388,14 +393,21 @@ async def restore_earlier_squads(
 
 
 async def _fetch_earlier_squads(
-    session: AsyncSession, client: FplClient, gw: int, rivals: Iterable[int]
+    session: AsyncSession,
+    client: FplClient,
+    gw: int,
+    rivals: Iterable[int],
+    this_pass: LeaguePass,
 ) -> tuple[int, str | None]:
     """Store the missing squads that a Free Hit in `gw` gave back to `rivals`.
 
     Returns how many were stored, and why the last of the others was not. A failure is logged,
-    never raised. An outage ends it; a rival without a squad, or with an impossible one, does not.
+    never raised, and `this_pass` remembers it. An outage ends it for the whole pass; a rival
+    without a squad, or with an impossible one, does not.
     """
-    rivals = list(rivals)
+    if this_pass.fpl_is_down:
+        return 0, None
+    rivals = [rival for rival in rivals if rival not in this_pass.no_earlier_squad]
     chips = await read_stored_chips(session, rivals, gw)
     stored, reason = 0, None
     for rival in rivals:
@@ -414,7 +426,9 @@ async def _fetch_earlier_squads(
                 reason = NO_PICKS if isinstance(error, FplNotFound) else str(error)
                 message = "earlier_squad: gameweek %s entry %s: %s"
                 logger.warning(message, missing, rival, reason)
+                this_pass.no_earlier_squad.add(rival)
                 if isinstance(error, FplError) and not isinstance(error, FplNotFound):
+                    this_pass.fpl_is_down = True
                     return stored, reason
                 break
             stored += 1
