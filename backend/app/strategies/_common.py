@@ -11,12 +11,13 @@ NEXT_WINDOW = PREV_WINDOW = 5  # gameweeks
 STARTERS = 11
 NOT_EXPECTED_TO_PLAY = frozenset({PlayerStatus.i, PlayerStatus.s, PlayerStatus.u, PlayerStatus.n})
 
-# What a verdict calls a chip: the words of `CHIPS` in the frontend's `lib/words.ts`.
+# What a verdict calls a chip, in FPL's own spelling: the words of `CHIPS` in the frontend's
+# `lib/words.ts`.
 CHIP_NAMES: Mapping[ChipName, str] = {
     ChipName.wildcard: "Wildcard",
-    ChipName.freehit: "Free hit",
-    ChipName.bboost: "Bench boost",
-    ChipName.triple_captain: "Triple captain",
+    ChipName.freehit: "Free Hit",
+    ChipName.bboost: "Bench Boost",
+    ChipName.triple_captain: "Triple Captain",
 }
 # Why my captain is not an option, by `IneligibleReason`: the words of `reasonOf` in the frontend's
 # `captaincy-facts.tsx`.
@@ -60,16 +61,17 @@ def rival_free_hits_text(told: RivalFreeHits | None) -> str:
     if told is None:
         return ""
     chip, back, kept = CHIP_NAMES[ChipName(told.chip)], told.earlier_squads, told.free_hit_squads
+    if back and kept:  # their sum is not a fact
+        return (
+            f" Some of your rivals played {chip} in GW{told.gameweek}: the squad FPL has given "
+            f"back is counted for {back}, and for {kept} more it is not stored, so the {chip} "
+            "squad is counted."
+        )
     if kept == 0:
         whose = "them" if back == 1 else "each"
         which = f"the squad FPL has given back to {whose} is counted"
-    elif back == 0:
-        which = f"their earlier squad is not stored, so the {chip} squad is counted"
     else:
-        which = (
-            f"the squad FPL has given back is counted for {back} and is not stored for {kept}, "
-            f"whose {chip} squad is counted"
-        )
+        which = f"their earlier squad is not stored, so the {chip} squad is counted"
     return f" {back + kept} of your rivals played {chip} in GW{told.gameweek}; {which}."
 
 
