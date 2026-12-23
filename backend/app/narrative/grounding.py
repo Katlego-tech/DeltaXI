@@ -676,7 +676,8 @@ def _without_backed_status(
         re.IGNORECASE,
     )
     masked = stated.sub(lambda match: "\0" * len(match[0]), text)
-    if _LOOKS_AHEAD.search(masked):
+    another = any(named != gameweek for _, _, named in _gameweeks(text))
+    if another or _LOOKS_AHEAD.search(masked):
         return text
     backed = {leaf.owner for leaf in pool.leaves if _says_not_expected(leaf)} - {None}
     for part in re.finditer(r"[^;]+", text):
