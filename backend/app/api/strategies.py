@@ -192,7 +192,7 @@ async def _read_board(
     report = await read_report(session, squad.manager_id, squad.next_gameweek)
     facts = stored_facts(report) if report else None
     if not results or report is None or facts is None:
-        raise squad.not_built(f"strategy results for gameweek {squad.next_gameweek}")
+        raise await squad.not_built(session, f"strategy results for gameweek {squad.next_gameweek}")
     entry = await read_entry_history(session, squad.manager_id, squad.gameweek)
     freshness = _Freshness(
         session=session,

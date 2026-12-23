@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, FastAPI, Query, Request, Response
 from sqlmodel import select
@@ -22,7 +22,8 @@ from app.freshness import (
 )
 from app.gameweeks import current_gameweek, next_deadline
 from app.ingest import UNKNOWN_ENTRY_ERROR
-from app.models import Manager, RunKind
+from app.ingest.entry import read_missing_squad
+from app.models import Manager, RunKind, RunStatus
 from app.narrative.client import Narrator
 from app.narrative.report_summary import narrative_block, stored_facts
 from app.report.facts import (
@@ -77,7 +78,7 @@ async def get_report(
             if gameweek != squad.next_gameweek:
                 message = f"no report is stored for gameweek {gameweek}"
                 raise ApiError("no_report", 404, message, {"gameweek": gameweek})
-            raise squad.not_built(f"report for gameweek {gameweek}")
+            raise await squad.not_built(session, f"report for gameweek {gameweek}")
 
         stale = compute_stale(
             [
@@ -124,19 +125,41 @@ class LastSquad:
     def next_gameweek(self) -> int:
         return self.gameweek + 1
 
-    def not_built(self, what: str) -> ApiError:
+    async def not_built(self, session: AsyncSession, what: str) -> ApiError:
         """Why the facts step has not stored `what`."""
         for run in (self.reference.newest, self.entry.newest):
             missing = IncompleteData.missing_in(run.error) if run and run.error else None
             if missing is not None:
                 message = f"the {what} cannot be built: {missing} is missing"
                 return ApiError("data_incomplete", 503, message, {"missing": missing})
+        squad_from = await read_missing_squad(session, self.manager_id, self.gameweek)
+        if squad_from is not None:
+            return await self._not_restored(session, what, squad_from)
         return not_ready(what, f"the {what} has not been built yet")
 
+    async def _not_restored(self, session: AsyncSession, what: str, squad_from: int) -> ApiError:
+        """Nothing is built before the squad that a Free Hit gave back is stored."""
+        details: dict[str, Any] = {
+            "reason": "squad_not_restored",
+            "squad_from_gameweek": squad_from,
+        }
+        # A run for a later gameweek does not ask for this squad, so its failure says nothing here.
+        run = (await read_entry_history(session, self.manager_id, self.gameweek)).newest
+        if run is not None and run.status == RunStatus.failed:
+            details["last_error"] = run.error
+            why = f"the last attempt to fetch it failed ({run.error})"
+        else:
+            why = "it has not been fetched yet"
+        message = (
+            f"the {what} waits for your GW{squad_from} squad, which FPL has given back to you "
+            f"after your Free Hit: {why}"
+        )
+        return not_ready(what, message, **details)
 
-def not_ready(what: str, message: str) -> ApiError:
+
+def not_ready(what: str, message: str, **details: Any) -> ApiError:
     retry = {"Retry-After": str(RETRY_AFTER_SECONDS)}
-    return ApiError("data_not_ready", 503, message, {"what": what}, headers=retry)
+    return ApiError("data_not_ready", 503, message, {"what": what, **details}, headers=retry)
 
 
 async def read_last_squad(
