@@ -634,6 +634,59 @@ _MONTH = re.compile(
 )
 _EXPECTED_POINTS = "fpl's expected points"
 
+# What a verdict calls the status codes i, s, u and n. FPL says it, so it is not our prediction.
+_NOT_EXPECTED = r"\bnot expected to play\b"
+_NOT_EXPECTED_STATUSES = {"i", "s", "u", "n"}
+_NOT_EXPECTED_FLAG = "not_expected_to_play"
+# Any other look ahead in the same sentence is one. What "you could" do is advice.
+_LOOKS_AHEAD = re.compile(
+    r"'ll\b|\b(?:will|won't|shall|shan't|likely|unlikely"
+    r"|(?:expected|set|due|bound|poised|tipped|going)\s+to"
+    r"|(?<!\byou )(?:would|should|could|might|may)(?:n't)?)\b",
+    re.IGNORECASE,
+)
+
+
+def _says_not_expected(leaf: _Leaf) -> bool:
+    """A verdict summary names several players, so it says it of nobody in particular."""
+    if leaf.key == "status":
+        return leaf.value in _NOT_EXPECTED_STATUSES
+    if leaf.key == "flags":
+        return leaf.value == _NOT_EXPECTED_FLAG
+    return (
+        leaf.key in _TEXT_KEYS - {"summary"}
+        and isinstance(leaf.value, str)
+        and re.search(_NOT_EXPECTED, _normalise(leaf.value), re.IGNORECASE) is not None
+    )
+
+
+def _without_backed_status(
+    sentence: Sentence, text: str, players: Sequence[_Mention], pool: _Pool, gameweek: int
+) -> str:
+    """`text` with "not expected to play" masked, if that only repeats what the cited facts say.
+
+    Everyone named beside the words, up to a semicolon, needs a cited fact that says it of him, so
+    that nobody borrows it from another player. Nothing may follow that says more than the fact
+    does, such as "again" or another gameweek.
+    """
+    if sentence.kind == "general":
+        return text
+    stated = re.compile(
+        rf"{_NOT_EXPECTED}(?=$|[.,;:!)\]\"]| (?:and|but|so|while|because)\b| in GW{gameweek}\b)",
+        re.IGNORECASE,
+    )
+    masked = stated.sub(lambda match: "\0" * len(match[0]), text)
+    if _LOOKS_AHEAD.search(masked):
+        return text
+    backed = {leaf.owner for leaf in pool.leaves if _says_not_expected(leaf)} - {None}
+    for part in re.finditer(r"[^;]+", text):
+        if stated.search(text, part.start(), part.end()):
+            named = [player.ids for player in players if part.start() <= player.offset < part.end()]
+            if not named or not all(ids & backed for ids in named):
+                return text
+    return masked
+
+
 # ------------------------------------------------------------------- claim words (R9)
 
 
@@ -977,7 +1030,8 @@ def _sentence(
 
     yield from _shape(sentence, without_names)
     yield from _references(sentence, payload)
-    yield from _banned(sentence, text, leaves, pool)
+    unbacked = _without_backed_status(sentence, text, players, pool, payload["gameweek"])
+    yield from _banned(sentence, unbacked, leaves, pool)
     if sentence.kind == "general":
         yield from _general(sentence, text, players, teams)
         return
