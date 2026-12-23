@@ -39,6 +39,7 @@ from app.models import (
     GameweekPick,
     IngestionRun,
     LeagueEntry,
+    ManagerGameweek,
     NarrativeStatus,
     Position,
     Report,
@@ -889,6 +890,150 @@ async def test_without_a_free_hit_in_the_last_gameweek_a_complete_entry_run_is_l
     assert await play(start(), 10) == []
     assert await outcomes(db, RunKind.entry) == ["complete"]
     assert len(await stored(db, Report)) == 1
+
+
+# --- A rival's Free Hit whose earlier squad is not stored ---
+
+SHARED, OF_SECOND = RIVAL_IDS[2], RIVAL_IDS[0]  # in both leagues, and in the second only
+
+
+def earlier_path(entry: int) -> str:
+    return f"entry/{entry}/event/{G - 1}/picks/"
+
+
+def earlier_squad(entry: int) -> httpx.Response:
+    """Constructed: the recorded squad of G stands in for the one of the gameweek before."""
+    sent = json.loads(deadline_picks(entry))
+    return ok({**sent, "entry_history": {**sent["entry_history"], "event": G - 1}})
+
+
+async def rivals_play_free_hit(db: AsyncSession, *entries: int) -> None:
+    """Constructed: a Free Hit in G by each, stored before the squads given back were fetched."""
+    theirs = col(ManagerGameweek.manager_id).in_(entries), col(ManagerGameweek.gameweek) == G
+    await db.exec(update(ManagerGameweek).where(*theirs).values(active_chip=ChipName.freehit))
+    await db.exec(delete(StrategyResult))
+    await db.commit()
+
+
+async def free_hits_told(db: AsyncSession) -> dict[int | None, tuple[int, int]]:
+    """By league, how many rivals the newest mini-league results count with each squad."""
+    results = await stored(db, StrategyResult)
+    last_step = max(row.generated_at for row in results)
+    return {
+        row.league_id: (told["earlier_squads"], told["free_hit_squads"])
+        for row in results
+        if row.strategy_id == "minileague" and row.generated_at == last_step
+        if (told := row.facts["rival_free_hits"])
+    }
+
+
+async def test_a_rivals_earlier_squad_is_fetched_when_the_leagues_are_complete(
+    db: AsyncSession, start: Callable[..., Scheduler], play: Play, fpl: World
+) -> None:
+    await play(start())
+    assert await outcomes(db, RunKind.league) == ["complete", "complete"]
+    await rivals_play_free_hit(db, SHARED)
+    fpl.answers[earlier_path(SHARED)] = earlier_squad(SHARED)
+    scheduler = start()
+    assert await play(scheduler, 10) == [earlier_path(SHARED)]  # no standings, no picks of G
+    assert await outcomes(db, RunKind.league) == ["complete"] * 3
+    assert await free_hits_told(db) == {FIRST: (1, 0), SECOND: (1, 0)}
+    assert await play(scheduler, 60) == []
+
+
+async def test_a_new_free_hit_at_the_deadline_needs_no_second_run(
+    db: AsyncSession, scheduler: Scheduler, play: Play, fpl: World
+) -> None:
+    played = {**json.loads(deadline_picks(SHARED)), "active_chip": "freehit"}
+    fpl.answers = {picks_path(SHARED): ok(played), earlier_path(SHARED): earlier_squad(SHARED)}
+    assert (await play(scheduler)).count(earlier_path(SHARED)) == 1
+    assert await free_hits_told(db) == {FIRST: (1, 0), SECOND: (1, 0)}
+    assert await play(scheduler, 60) == []
+
+
+async def test_a_rivals_squad_that_cannot_be_fetched_changes_nothing_else(
+    db: AsyncSession,
+    start: Callable[..., Scheduler],
+    play: Play,
+    clock: FakeClock,
+    redis: Redis,
+    fpl: World,
+    api: httpx.AsyncClient,
+) -> None:
+    await play(start())
+    await rivals_play_free_hit(db, SHARED)
+    before = (await api.get("/api/v1/leagues")).json()
+    fpl.answers[earlier_path(SHARED)] = httpx.Response(404)
+    scheduler = start()
+    asked = await play(scheduler, 120)
+    assert asked == [earlier_path(SHARED)] * 13
+    failed = [run for run in await runs(db, RunKind.league) if run.status == RunStatus.failed]
+    assert len(failed) == 13
+    assert min(pauses(failed)) >= timedelta(minutes=5)
+    assert (await api.get("/api/v1/leagues")).json() == before
+    # The facts step ran in the first of those ticks, and says which squad it counts.
+    assert await free_hits_told(db) == {FIRST: (0, 1), SECOND: (0, 1)}
+    assert await play(start(), 10) == []  # the count is in the database
+
+    for _ in range(2):
+        await later(clock, redis)
+        assert await play(scheduler, 60) == [*REFERENCE, earlier_path(SHARED)]
+
+
+async def test_a_rivals_squad_is_fetched_after_an_outage_that_used_up_the_tries(
+    db: AsyncSession,
+    start: Callable[..., Scheduler],
+    play: Play,
+    clock: FakeClock,
+    redis: Redis,
+    fpl: World,
+) -> None:
+    await play(start())
+    await rivals_play_free_hit(db, SHARED)
+    fpl.answers[""] = unavailable()
+    scheduler = start()
+    assert await play(scheduler, 120) == [earlier_path(SHARED)] * 13 * 4
+
+    fpl.answers = {earlier_path(SHARED): earlier_squad(SHARED)}
+    assert await play(scheduler, 60, every=600) == []  # ten hours
+    await later(clock, redis, timedelta(hours=3))
+    assert await play(scheduler) == [*REFERENCE, earlier_path(SHARED)]
+    assert await free_hits_told(db) == {FIRST: (1, 0), SECOND: (1, 0)}
+    assert await play(scheduler, 10) == []
+
+
+async def test_a_rivals_squad_stored_beside_one_that_fails_is_used(
+    db: AsyncSession, start: Callable[..., Scheduler], play: Play, fpl: World
+) -> None:
+    await play(start())
+    await rivals_play_free_hit(db, SHARED, OF_SECOND)
+    fpl.answers[earlier_path(SHARED)] = earlier_squad(SHARED)
+    scheduler = start()
+    first, second = sorted([SHARED, OF_SECOND])
+    assert await play(scheduler, 7) == [earlier_path(first), earlier_path(second)]
+    assert await free_hits_told(db) == {FIRST: (1, 0), SECOND: (1, 1)}
+    # Only the other one is asked for from then on.
+    assert set(await play(scheduler, 120)) == {earlier_path(OF_SECOND)}
+
+
+async def test_the_next_deadline_ends_the_tries_for_a_rivals_squad(
+    db: AsyncSession,
+    start: Callable[..., Scheduler],
+    play: Play,
+    clock: FakeClock,
+    redis: Redis,
+    fpl: World,
+) -> None:
+    await play(start())
+    await rivals_play_free_hit(db, SHARED)
+    scheduler = start()
+    assert set(await play(scheduler, 10)) == {earlier_path(SHARED)}
+    fpl.leagues = {}
+    fpl.answers[f"entry/{ME}/event/{G + 1}/picks/"] = ok(recorded(f"picks_{ME}_gw{G + 1}.json"))
+    [deadline] = [row["deadline_time"] for row in BOOTSTRAP["events"] if row["id"] == G + 1]
+    move_to(clock, datetime.fromisoformat(deadline) + MINUTE)
+    await redis.delete(BOOTSTRAP_KEY, FIXTURES_FETCHED_KEY)
+    assert earlier_path(SHARED) not in await play(scheduler, 24 * 6, every=600)
 
 
 # --- Restarts ---

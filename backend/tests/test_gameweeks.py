@@ -9,7 +9,13 @@ from sqlmodel import Session
 from sqlmodel.ext.asyncio.session import AsyncSession
 from test_health import add_gameweek
 
-from app.gameweeks import current_gameweek, next_deadline, squad_from_gameweek
+from app.gameweeks import (
+    current_gameweek,
+    missing_earlier_squad,
+    next_deadline,
+    rival_squad_from,
+    squad_from_gameweek,
+)
 from app.models import ChipName, ChipPlay
 
 FIRST = datetime(2026, 8, 14, 17, 30, tzinfo=UTC)
@@ -81,3 +87,45 @@ def test_the_squad_held_is_that_of_the_last_gameweek_without_a_free_hit(
 def test_no_other_chip_gives_a_squad_back() -> None:
     others = [name for name in ChipName if name != ChipName.freehit]
     assert squad_from_gameweek([p for name in others for p in plays(name, 16)], 1, 16) == 16
+
+
+FREE_HIT, WILDCARD = ChipName.freehit, ChipName.wildcard
+
+
+@pytest.mark.parametrize(
+    ("chips", "expected"),
+    [
+        ({16: None}, 16),
+        ({16: ChipName.bboost}, 16),
+        ({16: FREE_HIT, 15: None}, 15),
+        ({16: FREE_HIT, 15: ChipName.triple_captain}, 15),
+        ({16: FREE_HIT}, None),
+        ({16: FREE_HIT, 15: FREE_HIT, 14: WILDCARD}, 14),
+        ({16: FREE_HIT, 15: FREE_HIT}, None),
+        ({16: FREE_HIT, 14: None}, None),  # 15 is not stored
+        ({15: None}, None),  # 16 is not stored
+        ({}, None),
+    ],
+)
+def test_a_rivals_squad_is_the_last_stored_one_without_a_free_hit(
+    chips: dict[int, ChipName | None], expected: int | None
+) -> None:
+    assert rival_squad_from(chips, 16) == expected
+
+
+@pytest.mark.parametrize(
+    ("chips", "g", "expected"),
+    [
+        ({16: FREE_HIT}, 16, 15),
+        ({16: FREE_HIT, 15: FREE_HIT}, 16, 14),
+        ({16: FREE_HIT, 14: None}, 16, 15),
+        ({16: FREE_HIT, 15: None}, 16, None),  # known
+        ({16: None}, 16, None),
+        ({15: FREE_HIT}, 16, None),  # what was played in 16 is not known
+        ({1: FREE_HIT}, 1, None),  # there is no gameweek before the first
+    ],
+)
+def test_the_earlier_squad_to_ask_for(
+    chips: dict[int, ChipName | None], g: int, expected: int | None
+) -> None:
+    assert missing_earlier_squad(chips, g) == expected

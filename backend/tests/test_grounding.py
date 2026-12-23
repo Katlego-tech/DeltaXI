@@ -949,6 +949,44 @@ def test_r9_a_free_hit_without_its_gameweek_is_not_backed() -> None:
     assert R9_FREE_HIT in check(specific(text, AS_OF, FROM), GW16_FREE_HIT)
 
 
+RIVAL_FREE_HITS = f"{TEMPLATE}/facts/leagues/0/rival_free_hits"
+FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS, FREE_HIT_SQUADS = (
+    f"{RIVAL_FREE_HITS}/{field}"
+    for field in ("chip", "gameweek", "earlier_squads", "free_hit_squads")
+)
+BACK = "3 of your rivals played Free Hit in GW12, and the squad FPL has given back is counted."
+NOT_STORED = "2 of your rivals played Free Hit in GW12, so their Free Hit squad is counted."
+
+
+@pytest.mark.parametrize(
+    ("text", "refs", "expected"),
+    [
+        (BACK, (FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS), []),
+        (NOT_STORED, (FREE_HIT_CHIP, FREE_HIT_WEEK, FREE_HIT_SQUADS), []),
+        (BACK, (FREE_HIT_WEEK, EARLIER_SQUADS), [("R9", "free hit")]),
+        (BACK, (FREE_HIT_CHIP, FREE_HIT_WEEK, FREE_HIT_SQUADS), [("R6", "3")]),
+        (BACK.replace("3", "4"), (FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS), [("R6", "4")]),
+        (BACK.replace("12", "11"), (FREE_HIT_CHIP, EARLIER_SQUADS), [("R7", "gw11")]),
+        # The sum of the two counts is no fact.
+        (
+            BACK.replace("3", "5"),
+            (FREE_HIT_CHIP, FREE_HIT_WEEK, EARLIER_SQUADS, FREE_HIT_SQUADS),
+            [("R6", "5")],
+        ),
+    ],
+)
+def test_a_rivals_free_hit_is_backed_by_its_chip_and_its_count(
+    text: str, refs: tuple[str, ...], expected: Found
+) -> None:
+    """INVENTED: a league in which 5 rivals played Free Hit in GW12."""
+    told = {"chip": "freehit", "gameweek": 12, "earlier_squads": 3, "free_hit_squads": 2}
+    leagues = [{"league_id": 9001, "rival_free_hits": told}]
+    payload = edited(STRATEGY_PAYLOAD, f"{TEMPLATE}/facts/leagues", leagues)
+    output = good_strategy() | {"application": [specific(text, *refs)] * 2}
+    violations = check_strategy(output, payload)
+    assert [(v.rule, token(v)) for v in violations if v.sentence_index == 2] == expected
+
+
 def test_r9_a_free_hit_needs_the_two_pointers_themselves() -> None:
     text = "You played Free Hit in GW12, so this is your GW11 squad."
     payload = edited(AFTER_FREE_HIT, "/squad/squad_as_of_gameweek", 12)

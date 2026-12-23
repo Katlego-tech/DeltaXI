@@ -189,6 +189,12 @@ async def test_every_recorded_picks_response_is_valid(client: FplClient, fpl: Fa
         assert len((await client.get_entry_picks(int(entry), int(gameweek))).picks) == 15
 
 
+async def test_the_picks_of_another_gameweek_are_refused(client: FplClient, fpl: FakeFpl) -> None:
+    fpl.queue = [ok(recorded("picks_1_gw15.json"))]
+    with pytest.raises(FplBadResponse, match="FPL sent gameweek 15 instead of 16"):
+        await client.get_entry_picks(1, 16)
+
+
 async def test_automatic_substitutions(client: FplClient) -> None:
     sent = await client.get_entry_picks(25609, 15)
     assert [substitution.model_dump() for substitution in sent.automatic_subs] == [

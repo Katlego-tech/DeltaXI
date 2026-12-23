@@ -492,6 +492,7 @@ def test_template_in_invented_leagues() -> None:
             "owned_count": 1,
             "lacking_count": 0,
             "lacking": [],
+            "rival_free_hits": None,
         },
         {
             "league_id": 9002,
@@ -518,6 +519,7 @@ def test_template_in_invented_leagues() -> None:
                     "status": "a",
                 },
             ],
+            "rival_free_hits": None,
         },
     ]
     assert verdict.summary == TEMPLATE_VERDICT["summary"] + (
@@ -946,6 +948,7 @@ CAPTAINCY_FACTS = {
         "ep_next": "3.8",
         "selected_by_percent": "75.4",
     },
+    "leagues": [],
 }
 CAPTAINCY_VERDICT = {
     "strategy_id": "captaincy",
@@ -1124,6 +1127,9 @@ def test_captain_options_in_invented_leagues() -> None:
         },
     ]
     assert [row["league_id"] for row in rows[ALYSSON]] == [9001]
+    assert dump(facts)["leagues"] == [
+        {"league_id": league_id, "rival_free_hits": None} for league_id in (9001, 9002)
+    ]
     assert dump(verdict) == CAPTAINCY_VERDICT
 
 

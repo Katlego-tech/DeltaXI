@@ -174,6 +174,7 @@ CASE_A_FACTS = {
         {"element_id": ALYSSON, "web_name": "Alysson", "my_multiplier": 1, "rival_multiplier": 0},
         {"element_id": HAALAND, "web_name": "Haaland", "my_multiplier": 2, "rival_multiplier": 1},
     ],
+    "rival_free_hits": None,
 }
 THREAT_SENTENCE = " Biggest rank threats: Isak (net exposure -38.46), Konsa (net exposure -30.77)."
 DIFFERENTIAL_SENTENCE = (
