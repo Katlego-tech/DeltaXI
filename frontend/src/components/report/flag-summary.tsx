@@ -49,7 +49,11 @@ export function FlagSummary({ facts, counts }: { facts: SquadFacts; counts: Repo
                 .map(({ flag, at }, i, all) => (
                   <Fragment key={at}>
                     <span className="whitespace-nowrap">
-                      <FlaggedPlayer flag={flag} at={at} name={facts.players[flag.element_id]?.web_name ?? ""} />
+                      <FlaggedPlayer
+                        flag={flag}
+                        at={at}
+                        name={facts.players[flag.element_id]?.web_name ?? `Player ${flag.element_id}`}
+                      />
                       {i < all.length - 1 && ","}
                     </span>{" "}
                   </Fragment>
