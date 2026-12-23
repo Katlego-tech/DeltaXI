@@ -74,7 +74,11 @@ async def _read_history(
 
 
 async def read_run_history(session: AsyncSession, kind: RunKind) -> RunHistory:
-    return await _read_history(session, [RunStatus.complete], col(IngestionRun.kind) == kind)
+    conditions = [col(IngestionRun.kind) == kind]
+    if kind == RunKind.league:
+        # One without a target fetched squads that Free Hits gave back to rivals, and no league.
+        conditions.append(col(IngestionRun.target_id).is_not(None))
+    return await _read_history(session, [RunStatus.complete], *conditions)
 
 
 async def read_entry_history(
