@@ -652,7 +652,7 @@ def _says_not_expected(leaf: _Leaf) -> bool:
     if leaf.key == "status":
         return leaf.value in _NOT_EXPECTED_STATUSES
     if leaf.key == "flags":
-        return leaf.value == _NOT_EXPECTED_FLAG
+        return bool(leaf.value == _NOT_EXPECTED_FLAG)
     return (
         leaf.key in _TEXT_KEYS - {"summary"}
         and isinstance(leaf.value, str)
@@ -665,8 +665,8 @@ def _without_backed_status(
 ) -> str:
     """`text` with "not expected to play" masked, if that only repeats what the cited facts say.
 
-    Everyone named beside the words, up to a semicolon, needs a cited fact that says it of him, so
-    that nobody borrows it from another player. Nothing may follow that says more than the fact
+    Everyone named beside the words, up to a semicolon, needs a cited fact that says it of them,
+    so that nobody borrows it from another player. Nothing may follow that says more than the fact
     does, such as "again" or another gameweek.
     """
     if sentence.kind == "general":
@@ -781,8 +781,10 @@ _FREE_HIT = next(chip for chip, code in _CHIPS if code == "freehit")
 _SQUAD_GAMEWEEKS = ("/squad_as_of_gameweek", "/squad_from_gameweek")
 # Before "played Free Hit" these deny it or only suppose it. A true sentence that holds one for
 # another reason is rejected too: that costs one correction, and passing a denial would be wrong.
+# "Should you have", or "Had" with a name where the sentence begins, supposes it without an "if".
 _NOT_ASSERTED = re.compile(
-    r"\b(?:not|cannot|never|no|neither|nor|if|unless|whether|had you|without having)\b|n't\b",
+    r"\b(?:not|cannot|never|no|neither|nor|if|unless|whether|without having)\b|n't\b"
+    r"|\b(?:should|had|were) (?:you|he|she|they)\b|^\W*(?:should|had|were)\b",
     re.IGNORECASE,
 )
 _QUESTION = re.compile(r"\?[\"'\u201d)\]]*$")
