@@ -424,7 +424,8 @@ async def test_two_free_hits_in_a_row_go_back_two_gameweeks(
 ) -> None:
     earlier = {"name": "freehit", "event": G - 1, "time": "2026-12-11T12:00:00Z"}
     history = {**FREE_HIT_HISTORY, "chips": [*FREE_HIT_HISTORY["chips"], earlier]}
-    fpl.queue = after_free_hit(ok(SUBSTITUTED))
+    entry_history = {**SUBSTITUTED["entry_history"], "event": G - 2}
+    fpl.queue = after_free_hit(ok({**SUBSTITUTED, "entry_history": entry_history}))
     fpl.queue[1] = ok(history)
     assert (await refresh()).status == RunStatus.complete
     assert fpl.paths == [*FIRST_RUN, f"entry/1/event/{G - 2}/picks/"]
