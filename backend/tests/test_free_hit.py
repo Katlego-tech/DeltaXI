@@ -12,7 +12,7 @@ from league_example import assert_error, get
 from sqlalchemy import delete, update
 from sqlmodel import Session, col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
-from test_api_report import HOUR
+from test_api_report import HOUR, add_run
 from test_api_report import now as now  # fixtures
 from test_api_strategies import facts_step
 from test_api_strategies import ready as ready
@@ -22,7 +22,7 @@ from test_strategy_store import RIVAL, add_league
 from test_strategy_store import rivals as rivals
 from test_strategy_store import stored as stored
 
-from app.models import GameweekPick, Manager, Report
+from app.models import GameweekPick, IngestionRun, Manager, Report, RunStatus
 
 pytestmark = pytest.mark.usefixtures("ready", "rivals")
 
@@ -36,6 +36,14 @@ async def free_hit(ready: None, rivals: None, session: Session) -> None:
 @pytest.fixture
 async def served(free_hit: None, db: AsyncSession, now: datetime) -> None:
     await facts_step(db, now - HOUR)
+
+
+def forget_earlier_squad(session: Session) -> None:
+    mine = delete(GameweekPick).where(
+        col(GameweekPick.manager_id) == ME, col(GameweekPick.gameweek) == S
+    )
+    session.execute(mine)
+    session.commit()
 
 
 async def body(path: str) -> dict[str, Any]:
@@ -83,11 +91,7 @@ async def test_me_and_the_leagues_stay_the_record_of_the_gameweek(served: None) 
 async def test_before_the_earlier_squad_is_stored_no_player_is_called_not_mine(
     free_hit: None, session: Session
 ) -> None:
-    mine = delete(GameweekPick).where(
-        col(GameweekPick.manager_id) == ME, col(GameweekPick.gameweek) == S
-    )
-    session.execute(mine)
-    session.commit()
+    forget_earlier_squad(session)
     response = await get(f"/players/{ALYSSON}")
     assert_error(response, 503, "data_not_ready", what=f"squad of gameweek {S}")
 
@@ -138,3 +142,80 @@ async def test_a_report_stored_before_the_field_existed_waits_for_the_next_facts
     await facts_step(db, now)
     await body("/report")
     await body("/strategies/captaincy")
+
+
+# --- While the squad given back is not stored ---
+
+WAITING = [
+    ("/report", f"report for gameweek {GW}"),
+    (f"/report?gw={GW}", f"report for gameweek {GW}"),
+    ("/strategies", f"strategy results for gameweek {GW}"),
+    ("/strategies/captaincy", f"strategy results for gameweek {GW}"),
+]
+GIVEN_BACK = f"your GW{S} squad, which FPL has given back to you after your Free Hit"
+NOT_FETCHED = "it has not been fetched yet"
+FPL_ERROR = "FPL unavailable after 4 attempts"
+
+
+@pytest.mark.parametrize(("path", "what"), WAITING)
+async def test_the_503_says_that_fetching_the_squad_given_back_failed(
+    free_hit: None, session: Session, now: datetime, path: str, what: str
+) -> None:
+    forget_earlier_squad(session)
+    add_run(session, now - HOUR, status=RunStatus.failed, error=FPL_ERROR)
+    response = await get(path)
+    message = assert_error(
+        response,
+        503,
+        "data_not_ready",
+        what=what,
+        reason="squad_not_restored",
+        squad_from_gameweek=S,
+        last_error=FPL_ERROR,
+    )
+    why = f"the last attempt to fetch it failed ({FPL_ERROR})"
+    assert message == f"the {what} waits for {GIVEN_BACK}: {why}"
+    assert response.headers["Retry-After"] == "10"
+
+
+@pytest.mark.parametrize("running", [False, True])
+@pytest.mark.parametrize(("path", "what"), WAITING)
+async def test_the_503_says_that_the_squad_given_back_is_not_fetched_yet(
+    free_hit: None, session: Session, now: datetime, path: str, what: str, running: bool
+) -> None:
+    forget_earlier_squad(session)
+    if running:  # after a failure, which it may put right
+        add_run(session, now - HOUR, status=RunStatus.failed, error=FPL_ERROR)
+        add_run(session, now, status=RunStatus.running)
+        [run] = session.exec(select(IngestionRun).where(IngestionRun.status == RunStatus.running))
+        run.finished_at = None
+        session.commit()
+    response = await get(path)
+    message = assert_error(
+        response,
+        503,
+        "data_not_ready",
+        what=what,
+        reason="squad_not_restored",
+        squad_from_gameweek=S,
+    )
+    assert message == f"the {what} waits for {GIVEN_BACK}: {NOT_FETCHED}"
+    assert response.headers["Retry-After"] == "10"
+
+
+async def test_a_failed_run_for_the_next_gameweek_is_not_an_attempt_at_the_squad_given_back(
+    free_hit: None, session: Session, now: datetime
+) -> None:
+    forget_earlier_squad(session)
+    error = f"picks for gameweek {GW} are not yet available from FPL"
+    add_run(session, now, gameweek=GW, status=RunStatus.failed, error=error)
+    assert (await get("/report")).json()["error"]["message"].endswith(NOT_FETCHED)
+
+
+async def test_the_503_is_as_before_when_the_squad_given_back_is_stored(
+    free_hit: None, session: Session, now: datetime
+) -> None:
+    add_run(session, now - HOUR, status=RunStatus.failed, error=FPL_ERROR)
+    for path, what in WAITING:
+        message = assert_error(await get(path), 503, "data_not_ready", what=what)
+        assert message == f"the {what} has not been built yet"
