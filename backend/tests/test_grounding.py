@@ -939,6 +939,12 @@ def test_r9_anything_else_about_a_free_hit_needs_the_chip(text: str) -> None:
         "This would be your GW15 squad were he to have played Free Hit in GW16.",
         "Should the manager have played Free Hit in GW16, this is the GW15 squad.",
         "Had the manager played Free Hit in GW16, this would be the GW15 squad.",
+        "This would be your GW15 squad had your team played Free Hit in GW16.",
+        "This would be the GW15 squad had the manager played Free Hit in GW16.",
+        "Suppose you played Free Hit in GW16, then this is your GW15 squad.",
+        "Supposing you played Free Hit in GW16, this is your GW15 squad.",
+        "Assuming you played Free Hit in GW16, this is your GW15 squad.",
+        "Imagine you played Free Hit in GW16 and this is your GW15 squad.",
         '"Were the manager to have played Free Hit in GW16, this would be the GW15 squad."',
         "If you played Free Hit in GW16, this is your GW15 squad.",
         "Unless you played Free Hit in GW16, this is not your GW15 squad.",
@@ -1066,11 +1072,12 @@ def test_r8_the_flagged_words_of_a_verdict_may_be_repeated() -> None:
     [
         ("Tarkowski is not expected to play.", [TARKOWSKI_STATUS]),
         ("Tarkowski is Not Expected To Play in GW13.", [TARKOWSKI_STATUS]),
-        ("Tarkowski is not expected to play, so you could look at others.", [TARKOWSKI_STATUS]),
         (
             "Tarkowski and João Pedro are not expected to play.",
             [TARKOWSKI_STATUS, PEDRO_STATUS],
         ),
+        ("Tarkowski (not expected to play, tough run).", [TARKOWSKI_STATUS]),
+        ("Tarkowski is not expected to play; Haaland (tough run)", [TARKOWSKI_STATUS, FORM]),
     ],
 )
 def test_r8_not_expected_to_play_is_backed_by_the_players_status(
@@ -1116,6 +1123,40 @@ def test_r8_fpls_own_words_about_the_player_may_be_repeated() -> None:
         ("Tarkowski is not expected to play again.", [TARKOWSKI_STATUS]),
         ("Tarkowski is not expected to play until the new year.", [TARKOWSKI_STATUS]),
         ("Tarkowski is not expected to play well.", [TARKOWSKI_STATUS]),
+        *(
+            (text, [TARKOWSKI_STATUS])
+            for text in (
+                # The prediction goes on.
+                "Tarkowski is not expected to play and score.",
+                "Tarkowski is not expected to play, score or assist.",
+                "Tarkowski is not expected to play and keep a clean sheet.",
+                "Tarkowski is not expected to play and miss the season.",
+                # He is not whom it is said of.
+                "Unlike Tarkowski, your other defenders are not expected to play.",
+                "Tarkowski's replacement is not expected to play.",
+                # The words around it say more than the fact.
+                "For the rest of the season, Tarkowski is not expected to play.",
+                "Tarkowski is not expected to play, this season or next.",
+                "Tarkowski is not expected to play in GW13 and beyond.",
+                "It is not true that Tarkowski is not expected to play.",
+                # True, but not one of the shapes.
+                "Tarkowski is not expected to play, so you could look at others.",
+                "Tarkowski is suspended and not expected to play.",
+                "Tarkowski is not expected to play; he is suspended.",
+                "Tarkowski are not expected to play.",
+                "Tarkowski is not expected to play?",
+            )
+        ),
+        *(
+            (text, [FORM, TARKOWSKI_STATUS])
+            for text in (
+                "Tarkowski is not expected to play; nor is Haaland.",
+                "Tarkowski is not expected to play; the same goes for Haaland.",
+                "Tarkowski is not expected to play; Haaland too.",
+                "Haaland has form 3.8; like Tarkowski, he is not expected to play.",
+                "Tarkowski (not expected to play); Haaland (not expected to play).",
+            )
+        ),
         ("Tarkowski is expected to play.", [TARKOWSKI_STATUS]),
         ("Tarkowski is not expected to start.", [TARKOWSKI_STATUS]),
     ],
