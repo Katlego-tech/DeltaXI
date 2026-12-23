@@ -53,6 +53,43 @@ describe("ErrorState", () => {
     expect(screen.getByText(`Your entry has not been loaded from FPL. ${sentence}`)).toBeVisible();
   });
 
+  describe("while a result is not ready", () => {
+    const wait = (details: Record<string, unknown>, retryAfter: number | null = 10) => {
+      const error = new ApiError(503, { code: "data_not_ready", message: "developer text", details }, retryAfter);
+      render(<ErrorState error={error} subject="strategies" />);
+      return screen.getByRole("heading", { level: 1 });
+    };
+    const notRestored = { what: "x", reason: "squad_not_restored", squad_from_gameweek: 15 };
+    const GIVEN_BACK = "You played Free Hit, so FPL has given your GW15 squad back to you.";
+
+    it("shows why the squad given back after a Free Hit is missing, exactly as the API says it", () => {
+      const last_error = "HTTP 503 from <b>FPL</b> for entry/1/event/15/picks/";
+      const title = wait({ ...notRestored, last_error });
+      expect(title).toHaveTextContent(/^Waiting for your GW15 squad$/);
+      const body = screen.getByText(/You played Free Hit/);
+      expect(body.textContent).toBe(
+        `${GIVEN_BACK} The last attempt to fetch it failed: ${last_error}\nThis page tries again in 10 seconds.`,
+      );
+      expect(body.querySelector("b")).toBeNull();
+    });
+
+    it("says that this squad is not fetched yet when no attempt has failed", () => {
+      expect(wait(notRestored)).toHaveTextContent(/^Waiting for your GW15 squad$/);
+      const words = `${GIVEN_BACK} It has not been fetched yet. This page tries again in 10 seconds.`;
+      expect(screen.getByText(words)).toBeVisible();
+    });
+
+    it("promises no other try without a Retry-After", () => {
+      wait(notRestored, null);
+      expect(screen.getByText(`${GIVEN_BACK} It has not been fetched yet.`)).toBeVisible();
+    });
+
+    it("says as before that anything else is being built", () => {
+      expect(wait({ what: "x" })).toHaveTextContent(/^Your strategies are being built$/);
+      expect(screen.getByText("This page tries again in 10 seconds.")).toBeVisible();
+    });
+  });
+
   it("links back to the league an entry is not in", () => {
     show("entry_not_in_league", { league_id: 900, entry_id: 7 });
     expect(screen.getByRole("link")).toHaveAttribute("href", "/leagues/900");

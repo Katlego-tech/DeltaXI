@@ -83,11 +83,11 @@ function explain(error: Error, subject: Subject, gw: string | null): Explanation
       };
     case "no_comparison_target":
       return { title: "You are the only entry in this league" };
-    case "data_not_ready":
-      return {
-        title: BEING_BUILT[subject],
-        body: error.retryAfter ? `This page tries again in ${error.retryAfter} seconds.` : undefined,
-      };
+    case "data_not_ready": {
+      const again = error.retryAfter ? `This page tries again in ${error.retryAfter} seconds.` : undefined;
+      if (details.reason === "squad_not_restored") return squadNotRestored(details, again);
+      return { title: BEING_BUILT[subject], body: again };
+    }
     case "data_incomplete":
       if (subject === "player") {
         return {
@@ -126,6 +126,16 @@ function noSquadReason({ reason, next_deadline_time: deadline }: Record<string, 
   }
 }
 
+function squadNotRestored({ squad_from_gameweek, last_error }: Record<string, unknown>, again = ""): Explanation {
+  const squad = `GW${squad_from_gameweek} squad`;
+  // The error is shown as sent, which may be without a full stop, so what follows it takes a new line.
+  const why = last_error ? `The last attempt to fetch it failed: ${last_error}\n` : "It has not been fetched yet. ";
+  return {
+    title: `Waiting for your ${squad}`,
+    body: `You played Free Hit, so FPL has given your ${squad} back to you. ${why}${again}`.trimEnd(),
+  };
+}
+
 interface ErrorStateProps {
   error: Error;
   subject?: Subject;
@@ -152,7 +162,7 @@ export function ErrorPanel({
   return (
     <div className="max-w-[656px] rounded-control border border-dashed border-input px-4 py-3.5">
       <h1 className="role-section">{title}</h1>
-      {body && <p className="mt-1 text-muted-foreground">{body}</p>}
+      {body && <p className="mt-1 whitespace-pre-line wrap-anywhere text-muted-foreground">{body}</p>}
       {link && (
         <Link
           href={link.href}
